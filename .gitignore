@@ -2,3 +2,5 @@ table/cards/
 node_modules/
 .env
 .keys/
+table/mat-*
+preview/

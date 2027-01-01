@@ -27,4 +27,4 @@ cd engine && sh run-tests.sh
 
 Card data comes from [the-fab-cube/flesh-and-blood-cards](https://github.com/the-fab-cube/flesh-and-blood-cards).
 
-Flesh and Blood, its card names, card text and card art belong to Legend Story Studios. This is not an official product, and the card art is not part of this repository.
+Flesh and Blood, its card names, card text and card art belong to Legend Story Studios. This is not an official product, and the card and playmat art is not part of this repository. The script above downloads the card images; there is no download script for the playmat pictures yet, so the mats show a plain background.
