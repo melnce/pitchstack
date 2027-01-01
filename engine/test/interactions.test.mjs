@@ -1,0 +1,76 @@
+// Combinations between cards, each worked out by hand from the printed texts and the Comprehensive Rules.
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { T } from './helpers.mjs'; import { G } from '../core.js';
+const eq = assert.equal, ok = assert.ok, B = 'titanium_bauble_blue';
+const mk = (a, b, o) => new T({ decks: [a + '_sa', b + '_sa'], ...o });
+const pitchAll = (t) => { while (t.d.kind === 'pitch') t.do('pick'); return t; };
+const put = (t, p, id) => { const g = new G(t.s); g.create(p, id); t.refresh(); };
+const to = (t, kind, p) => t.until(() => t.d.kind === kind && (p === undefined || t.d.player === p));
+const main = (t) => t.until((s) => s.st === 'main' && !s.stack.length && t.d.kind === 'priority');
+
+test('Meld resolves the right half first and gives priority before the left half [5.3.4d]', () => {
+  const t = mk('briar', 'bravo', { hands: [['burn_up_shock_red', B], [B, 'sigil_of_solace_blue']] });
+  t.play('burn_up_shock'); to(t, 'priority', 1); eq(t.life(1), 20); t.pass(); // Shock resolves
+  to(t, 'priority', 1); eq(t.life(1), 19); eq(t.s.stack.length, 1); eq(t.view().effects.length, 0); ok(t.has('play', 'sigil_of_solace'));
+  main(t); eq(t.view().effects.length, 1); eq(t.P[0].ap, 1); eq(t.P[0].gy.length, 1);
+});
+test('A melded card is an action and pays Cartilage Crush; the instant half does not', () => {
+  const t = mk('bravo', 'briar', { hands: [[B, 'cartilage_crush_red'], ['arcane_seeds_life_red', B]] }); t.play('cartilage_crush').pitch(B); to(t, 'defend').block(); t.endTurn();
+  const a = t.d.actions.filter((x) => x.type === 'play' && /Arcane Seeds|Life/.test(x.label)); eq(a.find((x) => !x.half).cost, 1); eq(a.find((x) => x.half).cost, 0);
+});
+test('Cartilage Crush is used up by an action played as an instant', () => {
+  const t = mk('bravo', 'blaze', { hands: [[B, 'cartilage_crush_red'], ['cindering_foresight_red', 'snapback_red', 'snapback_red', B]] }); t.play('cartilage_crush').pitch(B); to(t, 'defend').block(); t.endTurn();
+  eq(t.act('play', 'cindering_foresight').cost, 1); t.play('cindering_foresight'); pitchAll(t); main(t); eq(t.act('play', 'snapback').cost, 1);
+});
+test('Dominate: a second defense reaction from hand fails when the first one already defends [5.3.2b]', () => {
+  const t = mk('bravo', 'dorinthea', { hands: [[B, B, B], ['springboard_somersault_yellow', 'springboard_somersault_yellow', B]], ars: ['chokeslam_red', null] });
+  t.act_('bravo_flattering_showman'); pitchAll(t); main(t); t.play('chokeslam'); pitchAll(t); to(t, 'defend'); t.done(); t.until((s) => s.st === 'reaction' && t.d.player === 1);
+  t.play('springboard_somersault').play('springboard_somersault'); // the second answers the first and resolves first
+  t.until(() => t.P[1].life < 20); eq(t.life(1), 20 - (10 - 2)); eq(t.n('fizzle'), 1); eq(t.n('defenseReaction'), 1);
+});
+test('Spellvoid works while the helmet is defending', () => {
+  const t = mk('briar', 'boltyn', { hands: [['rush_of_power_red'], []] }); t.play('rush_of_power'); to(t, 'defend').block('halo_of_illumination');
+  to(t, 'choose'); eq(t.d.player, 1); t.do('pick', 'halo_of_illumination'); main(t); eq(t.life(1), 17);
+});
+test('Oasis Respite against a chosen source: the sword is blocked out, the Runechant is not', () => {
+  const t = mk('briar', 'dorinthea', { hands: [['snatch_red'], ['oasis_respite_red', B]] }); put(t, 0, 'runechant'); put(t, 0, 'runechant');
+  t.play('snatch'); to(t, 'priority', 1); t.play('oasis_respite').pitch(B); to(t, 'target'); ok(t.d.actions.length >= 3); t.pick('snatch'); main(t); eq(t.life(1), 18);
+});
+test('Kayo: a 5-power blue counts as 6 in the pitch zone, but attacks for 5', () => {
+  const t = mk('kayo', 'dorinthea', { hands: [['reincarnate_blue', 'reincarnate_blue', 'buckwild_red'], []] });
+  t.play('buckwild'); pitchAll(t); to(t, 'defend').block(); t.until((s) => s.st === 'resolution'); eq(t.P[0].ap, 1);
+  const u = mk('kayo', 'dorinthea', { hands: [['reincarnate_blue', B], []] }); u.play('reincarnate').pitch(B); to(u, 'defend').block(); main(u); eq(u.life(1), 15);
+});
+test('Boltyn: an attack card blocking a charged attack raises it above its base, so his reaction works', () => {
+  const t = mk('boltyn', 'kayo', { hands: [['beaming_bravado_red', 'illuminate_red', B], ['bear_hug_blue']] });
+  t.play('beaming_bravado').pick('illuminate'); to(t, 'defend').block('bear_hug'); eq(t.power(), 4); t.until((s) => s.st === 'reaction' && t.d.player === 0); ok(t.has('activate', 'boltyn')); t.act_('boltyn'); t.until((s) => s.st === 'resolution'); eq(t.P[0].ap, 1); eq(t.P[0].soul.length, 0);
+  const u = mk('boltyn', 'kayo', { hands: [['beaming_bravado_red', 'illuminate_red', B], ['bear_hug_blue']] });
+  u.play('beaming_bravado').pick('illuminate'); to(u, 'defend').block(); u.until((s) => s.st !== 'defended'); ok(!u.has('activate', 'boltyn'));
+});
+test('Runechants hit before the attack does, so Second Strike counts them', () => {
+  const t = mk('briar', 'dorinthea', { hands: [['second_strike_red'], []] }); put(t, 0, 'runechant'); t.play('second_strike'); to(t, 'defend'); eq(t.life(1), 19); eq(t.power(), 4); t.block(); main(t); eq(t.P[0].ap, 1);
+});
+test('Chokeslam stops Nimblism on attack cards but not go again or weapons', () => {
+  const t = mk('bravo', 'briar', { hands: [[B, B, 'chokeslam_red'], ['nimblism_red', 'fry_red', 'sizzle_red']] }); t.play('chokeslam'); pitchAll(t); to(t, 'defend').block(); t.endTurn();
+  t.play('nimblism'); main(t); t.play('fry'); to(t, 'defend'); eq(t.power(), 3); ok(t.view().chain[0].keywords.includes('Go again'));
+});
+test('Inertia empties the hand before the draw, so the next hand is four new cards', () => {
+  const t = mk('azalea', 'bravo', { hands: [[], [B, B, B]], ars: [null, 'chokeslam_red'], tp: 1 }); put(t, 1, 'inertia'); t.endTurn(); eq(t.P[1].hand.length, 4); eq(t.P[1].ars.length, 0); eq(t.any(1, 'chokeslam').z, 'deck');
+});
+test('Drop the Anchor: a tapped Bravo cannot use his ability on his next turn', () => {
+  const t = mk('azalea', 'bravo', { hands: [['drop_the_anchor_red'], [B, B]], ars: ['searing_shot_red', 'chokeslam_red'] }); t.play('drop_the_anchor'); main(t); t.play('searing_shot'); to(t, 'defend').block(); main(t); eq(t.life(1), 20 - 7 - 1);
+  t.endTurn(); ok(!t.has('activate', 'bravo_flattering_showman')); t.endTurn(); t.endTurn(); ok(!t.any(1, 'bravo_flattering_showman').tap);
+});
+test('Frailty weakens weapons and arsenal attacks only', () => {
+  const t = mk('briar', 'azalea', { hands: [['snatch_red'], []], ars: ['lightning_surge_red', null] }); put(t, 0, 'frailty'); t.play('lightning_surge'); to(t, 'defend'); eq(t.power(), 3); t.block(); t.until((s) => s.st === 'resolution'); t.play('snatch'); to(t, 'defend'); eq(t.power(), 4);
+});
+test('Amp is added before Arcane Barrier prevents', () => {
+  const t = mk('blaze', 'dash', { hands: [['photon_splicing_blue', 'voltic_bolt_red', B], [B]] }); t.act_('photon_splicing'); main(t); t.play('voltic_bolt'); pitchAll(t); to(t, 'choose'); eq(t.d.player, 1); t.do('pick', 'achilles_accelerator'); main(t); eq(t.life(1), 15);
+});
+test('Fealty makes a Ninja card Draconic; it is spent by the next card even if that is no attack', () => {
+  let t = mk('fai', 'kayo', { hands: [['dragon_power_blue', B, B], []] }); put(t, 0, 'fealty'); t.act_('fealty'); main(t); t.play('dragon_power'); pitchAll(t); to(t, 'defend'); eq(t.power(), 5);
+  t = mk('fai', 'kayo', { hands: [['rise_from_the_ashes_red', 'dragon_power_blue', B, B], []] }); put(t, 0, 'fealty'); t.act_('fealty'); main(t); t.play('rise_from_the_ashes'); t.until(() => t.d.kind === 'yesno').pick('no'); main(t); t.play('dragon_power'); pitchAll(t); to(t, 'defend'); eq(t.power(), 5);
+});
+test('Intimidated cards come back at the start of the end phase', () => {
+  const t = new T({ hands: [['clearing_bellow_blue'], [B, B]] }); t.play('clearing_bellow'); main(t); eq(t.P[1].hand.length, 1); t.endTurn(); eq(t.P[1].hand.length, 2);
+});

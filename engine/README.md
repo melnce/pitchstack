@@ -22,7 +22,7 @@ Current data call: `python3 -I tools/build-cards.py card.json cards-data.js DVR 
 
 ## Known simplifications
 - When one player has several triggers at once, they go on the stack in the order they happened; the player is not asked to order them.
-- Oasis Respite picks the current attack as its source. Glisten puts all counters on one weapon.
+- Glisten puts all counters on one weapon.
 - Optional charge, fusion and reveal costs are chosen after pitching instead of before.
 - Allies, other heroes' mechanics (combo, phantasm, stealth...) are not built yet.
 - Classic Battles copies per card are inferred (2 singles + 19 x 2 = 40). In the Silver Age decks, the 40 cards chosen from each 55-card box are our pick.
@@ -35,5 +35,8 @@ Current data call: `python3 -I tools/build-cards.py card.json cards-data.js DVR 
 
 ## Bot settings already tried
 - `hand` (what a card in hand is worth) at 3.4 to 6 for the ten decks other than Dash: 3.4, 4 and 4.5 made no clear difference, 6 was worse in mirror matches (89 of 240). It stays at 2.6.
+- Blocks on the opponent's turn judged at the end of the bot's own next turn (`FAR` in `bot.js`): clear gain for Bravo, Kayo, both starter decks, Azalea and Dash, worse for the other five, so it is on for those six only.
+- No gain: comparing whole blocks including over-blocking, look-ahead for pitching, 48 instead of 24 playouts, a higher value for unused one-shot equipment (this one lost games).
+- The bot of 2027-01-01 afternoon beat the morning's bot in 150 of 242 mirror games, and won 131 of 220 against the field where the old one won 114.
+- To compare two versions: copy the old folder and run `OLD=/path/to/old node test/bench.mjs deck smart 20 0 deck`.
 - Blocking numbers in `K` (`card` 0.3 and 0.8, `more` 1.6, `hit` 2.5): nothing held up. `hit` 2.5 won 87 of 160 mirror games, then 150 of 300 on fresh ones.
-- Not tried: blocking for about 3 more than the attack, as strong players often do.

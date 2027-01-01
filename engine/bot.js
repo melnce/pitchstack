@@ -10,6 +10,9 @@ import { determinize } from './hidden.js';
 export const K = { card: 0.5, more: 0.8, hit: 1, eq: 1.3, deck: 0.25, hand: 2.6, wpn: 0 };
 /** What a card in hand is worth to heroes that need several cards for one good turn. Too low and the bot blocks with everything. Found by playing test games. */
 const HAND = { dash: 5 };
+/** On the opponent's turn these heroes think to the end of their own next turn, so a block is weighed against the attack it costs.
+ *  For the other five heroes it lost games: the simple bot that plays out the turns doesn't play their turns well enough. */
+const FAR = new Set(['rhinar', 'dorinthea_quicksilver_prodigy', 'bravo_flattering_showman', 'kayo', 'azalea', 'dash']);
 let seed = 1;
 
 export const setBotSeed = (n) => { seed = n | 0; };
@@ -70,7 +73,7 @@ function basic(s, d) {
         if (me.t.charged && done && rnd() < 0.5) return done;
         return best(A.filter((a) => a.iid != null), (a) => (CARDS[o[a.iid].c].pitch === 2 ? 2 : 0) - keepValue(s, a.iid) * 0.5);
       }
-      if (/^Reveal/.test(d.prompt)) return A[0];
+      if (/^(Reveal|Prevent damage from)/.test(d.prompt)) return A[0];
       if (done && rnd() < 0.35) return done;
       if (/discard/i.test(d.prompt) || /bottom/i.test(d.prompt)) { const p = A.filter((a) => a.iid != null); if (p.length) return best(p, (a) => -keepValue(s, a.iid)); }
       return pickRandom(A);
@@ -80,6 +83,7 @@ function basic(s, d) {
 function followUp(s, me, free = 0) {
   const hand = me.hand.reduce((n, i) => n + (CARDS[s.o[i].c].pitch || 0), me.res + free);
   if (me.wpn.some((i) => s.o[i].c === 'plasma_barrel_shot' && s.o[i].n?.steam && !s.o[i].u?.a0)) return true;
+  if (me.wpn.some((i) => { const S = scr(s.o[i].c), a = S.abil && S.abil[0], u = s.o[i].u; return a && a.attack && !CARDS[s.o[i].c].has('Gun') && ((u && u.a0) || 0) < (a.many ? 99 : 1 + ((u && u.extra) || 0)) && hand >= (a.cost || 0); })) return true;
   return [...me.hand, ...me.ars].some((i) => { const c = CARDS[s.o[i].c]; return c.playable && c.action && hand - (s.o[i].z === 'hand' ? c.pitch || 0 : 0) >= (c.cost || 0); });
 }
 /** Boosting costs a card of the deck, so it has to buy something: another attack, or a waiting bonus. */
@@ -95,6 +99,9 @@ function priority(s, d, g, me, foe, l, pass) {
   if (s.st === 'reaction' && !s.stack.length) {
     const gap = g.atkPower(l.A) - g.linkDef(l);
     const R = acts.filter((a) => a.type === 'play' || a.type === 'activate');
+    if (l.A.p === d.player && !g.hasGA(l.A) && followUp(s, me)) { // abilities that let the attack go again, when there is something to follow up with
+      const y = R.find((a) => CARDS[o[a.iid]?.c]?.hero && /go again/.test(a.label)); if (y) return y;
+    }
     if (l.A.p === d.player) { const x = R.filter((a) => CARDS[o[a.iid].c].ar && a.cost <= me.res + 3); if (x.length && (gap > -3 || foe.life <= gap + 3)) return best(x, (a) => keepValue(s, a.iid) - a.cost); return pass; }
     const x = R.filter((a) => CARDS[o[a.iid].c].dr || scr(o[a.iid].c).abil);
     if (gap > 0 && x.length && (gap >= 3 || gap >= me.life)) return best(x, (a) => (CARDS[o[a.iid].c].defense || 2) - a.cost * 0.5);
@@ -107,22 +114,31 @@ function priority(s, d, g, me, foe, l, pass) {
   const wp = me.wpn.length ? 1 : 0;
   const k = d.k || K, lucky = rnd() < 0.3;
   const attackOf = (i, w = false) => { const n = s.an, A = g.newAttack(d.player, i, w); s.an = n; return A; }; // what-if: leaves the state alone
+  const bow = me.wpn.some((i) => CARDS[o[i].c].has('Bow') && !o[i].u?.a0) && me.hand.some((i) => CARDS[o[i].c].has('Arrow')); // an arrow can still be loaded
+  const keepsGoing = (i, w = false) => { // would this attack have go again once it is a chain link itself (Draconic links count it)?
+    const A = attackOf(i, w); if (s.fx.some((f) => f.k === 'drac' && f.p === d.player)) A.drac = 1;
+    s.chain.push({ A, tgt: 1 - d.player, def: [], n: s.chain.length + 1, fh: 0 });
+    try { return g.hasGA(A); } finally { s.chain.pop(); }
+  };
   const score = (a) => {
     const c = CARDS[o[a.iid].c], self = a.type === 'play' && a.from === 'hand' ? c.pitch || 0 : 0;
     if (a.type === 'play' && scr(c.id).arc) return scr(c.id).arc(c) + 1.5 - a.cost * 0.5 + (a.inst ? 3 : 0); // direct damage
     if (a.type === 'play' && c.naa) {
+      if (bow && a.from === 'arsenal' && /arrow|Ranger/.test(c.text) && hand - a.cost >= 1) return 20; // play the stored pump, then load
       if (!atk.filter((x) => x !== a).length) return c.kw['Go again'] ? 0.5 : 2;
       const cheapest = Math.min(...atk.filter((x) => x.iid !== a.iid).map((x) => x.cost));
       return hand - self - a.cost >= cheapest ? 20 - a.cost : 1;
     }
-    if (a.attack) { return g.atkPower(attackOf(a.iid, true)) + (k.wpn ?? K.wpn) - a.cost * 0.4; }
-    if (c.aa) return g.power(a.iid) + (c.kw['Go again'] || (scr(c.id).ga && scr(c.id).ga(g, o[a.iid], attackOf(a.iid))) ? 4 : c.kw.Boost ? 2 : 0) - a.cost * 0.8 + (a.from === 'arsenal' ? 1 : 0);
+    if (a.attack) { return g.atkPower(attackOf(a.iid, true)) + (k.wpn ?? K.wpn) + (keepsGoing(a.iid, true) ? 4 : 0) - a.cost * 0.4; }
+    if (c.aa) return g.power(a.iid) + (keepsGoing(a.iid) ? 4 : c.kw.Boost ? 2 : 0) - a.cost * 0.8 + (a.from === 'arsenal' ? 1 : 0);
     if (c.hero && c.id === 'blaze_firemind') return 12;
-    if (c.hero && c.id === 'fai') return a.cost === 0 ? 12 : 0.2;
+    if (c.hero && c.id === 'fai') return a.cost === 0 ? 12 : 0.2; // gets cheaper with every Draconic link
     if (c.id === 'plasma_barrel_shot') { // load the gun when the pitch for it isn't needed for an attack
       const costs = atk.filter((x) => !x.attack).map((x) => x.cost);
       return !costs.length ? (hand >= 2 ? 2.5 : 0.2) : hand >= 5 + Math.min(...costs) ? 9.5 : 0.2;
     }
+    if (c.has('Bow')) return bow && !me.ars.length ? 15 : 0.2;
+    if (c.id === 'azalea') return me.ars.length && !(CARDS[o[me.ars[0]].c].has('Arrow') || (CARDS[o[me.ars[0]].c].naa && bow)) ? 14 : 0.3;
     if (a.type === 'activate') return lucky && wp ? 19 : 0.2;
     return 0.2;
   };
@@ -149,7 +165,8 @@ function playout(s, p, turns, kn) {
   while (!s.over && s.turn < stop && k++ < 400) { const d = legal(s); d.k = kn; applyInPlace(s, basic(s, d)); }
   return evaluate(s, p, kn);
 }
-function smart(s, d, { playouts = 24, turns = 1 } = {}) {
+function smart(s, d, { playouts = 24, turns = 0 } = {}) {
+  turns ||= s.tp !== d.player && FAR.has(s.o[s.P[d.player].hero].c) ? 2 : 1;
   let A = d.actions;
   if (A.length === 1) return A[0];
   if (d.kind === 'pitch' || d.kind === 'order') return basic(s, d);

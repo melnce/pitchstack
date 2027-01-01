@@ -212,10 +212,10 @@ export class G {
     return Math.max(0, n);
   }
   linkDef(l) { let n = 0; for (const i of l.def) n += this.defense(i) ?? 0; return n; }
-  cost(p, i) {
+  cost(p, i, half = 0) {
     const c = this.c(i), S = scr(this.o(i).c);
     let n = c.cost ?? 0;
-    for (const f of this.s.fx) if (f.k === 'tax' && f.p === p && f.on !== this.s.turn && c.action) n += f.n;
+    for (const f of this.s.fx) if (f.k === 'tax' && f.p === p && f.on !== this.s.turn && c.action && !half) n += f.n;
     if (S.cost) n += S.cost(this, this.o(i));
     n -= this.o(i).less || 0;
     for (const f of this.s.fx) if (f.k === 'cheaper' && f.p === p && f.cls && c.aa && c.has(f.cls)) n -= f.n;
@@ -668,7 +668,7 @@ export class G {
         if (t.asked.includes(i)) continue;
         const k = this.c(i).kw;
         if (t.kind === 'arcane' && k['Arcane Barrier'] && this.canPay(t.p, k['Arcane Barrier'])) { opts.push(i); lab[i] = `Pay ${k['Arcane Barrier']}: prevent ${k['Arcane Barrier']} (${this.c(i).name})`; }
-        else if (t.kind === 'arcane' && k.Spellvoid && this.o(i).z === 'equipment') { opts.push(i); lab[i] = `Destroy ${this.c(i).name}: prevent ${k.Spellvoid}`; }
+        else if (t.kind === 'arcane' && k.Spellvoid) { opts.push(i); lab[i] = `Destroy ${this.c(i).name}: prevent ${k.Spellvoid}`; }
         else if (k.Quell && this.canPay(t.p, k.Quell)) { opts.push(i); lab[i] = `Pay ${k.Quell}: prevent ${k.Quell} (${this.c(i).name})`; }
       }
       if (opts.length) { this.ask(this.o(P.hero), { p: t.p, kind: 'choose', prompt: `${t.n} ${t.kind} damage incoming. Prevent some?`, opts, labels: lab, min: 0, max: 1, force: 1 }, 'prevent', { t }, '$'); return; }
@@ -718,9 +718,9 @@ export class G {
       if (!c.playable) return;
       const S = scr(o.c);
       if (S.split) { // meld card: both halves as an action, or only the instant half
-        if (!this.canPay(p, this.cost(p, i), i)) return;
-        if (mainOpen) r.push({ id: `play:${i}`, type: 'play', iid: i, from, cost: 0, label: `Play ${c.name} (both halves)` });
-        r.push({ id: `play:${i}:half`, type: 'play', iid: i, from, cost: 0, half: 1, label: `Play ${c.name.split(' // ')[1]} (instant half)` });
+        const n = this.cost(p, i), h = this.cost(p, i, 1);
+        if (mainOpen && this.canPay(p, n, i)) r.push({ id: `play:${i}`, type: 'play', iid: i, from, cost: n, label: `Play ${c.name} (both halves${n ? `, ${n}` : ''})` });
+        if (this.canPay(p, h, i)) r.push({ id: `play:${i}:half`, type: 'play', iid: i, from, cost: h, half: 1, label: `Play ${c.name.split(' // ')[1]} (instant half)` });
         return;
       }
       const inst = c.action && !c.instant && (o.inst || (S.asInstant && S.asInstant(this, o, p)));
@@ -781,7 +781,7 @@ export class G {
   }
   play(p, i, from, half = 0, asInst = 0) { // [5.1]
     const o = this.o(i), c = CARDS[o.c], S = scr(o.c), P = this.P(p), s = this.s;
-    const n = this.cost(p, i), inst = half || asInst || (c.instant && !c.action);
+    const n = this.cost(p, i, half), inst = half || asInst || (c.instant && !c.action);
     const wasFd = o.fd;
     this.leave(i); o.z = 'stack'; o.p = p; delete o.fd; delete o.kb; delete o.pl; delete o.less; delete o.inst;
     const keepN = o.n; // arrows keep aim counters from arsenal to chain
@@ -817,7 +817,8 @@ export class G {
   layer(lid) { return this.s.stack.find((l) => l.id === lid); }
   played(t) { // the card or ability is now on the stack for real [5.1.10]
     const s = this.s, L = this.layer(t.lid), p = L.p, P = this.P(p), o = this.o(L.i), c = CARDS[o.c], S = scr(o.c);
-    if (t.ap) { P.ap--; this.e('actionPoint', { player: p, value: P.ap }); s.fx = s.fx.filter((f) => !(f.k === 'tax' && f.p === p && f.on !== s.turn)); }
+    if (t.ap) { P.ap--; this.e('actionPoint', { player: p, value: P.ap }); }
+    if (L.k === 'card' ? c.action && !L.x.half : S.abil[L.a].type === 'action') { s.fx = s.fx.filter((f) => !(f.k === 'tax' && f.p === p && f.on !== s.turn)); }
     if (L.k === 'card') {
       P.t.played = [...(P.t.played || []), o.c];
       if (c.has('Lightning')) P.t.lightning = 1;
@@ -854,15 +855,21 @@ export class G {
   }
 
   resolveTop() {
-    const s = this.s, L = s.stack[s.stack.length - 1], o = this.o(L.i);
+    const s = this.s, L = s.stack[s.stack.length - 1], o = this.o(L.i), c = CARDS[o.c];
     if (L.A) { s.stack.pop(); s.q = L.A; return; } // to the combat queue [5.3.1a]
     this.e('resolve', { iid: L.i, id: o.c, player: L.p, kind: L.k });
     if (L.k === 'trigger') { s.stack.pop(); this.setPrio(); return void (L.c === '$' ? ENG : SCR[L.c])[L.f](this, o, L.d, L.d, L); }
     const S = scr(o.c);
     if (L.k === 'ability') { s.stack.pop(); S.abil[L.a].fn && S.abil[L.a].fn(this, o, L); this.task({ t: 'finish', L }); this.setPrio(); return; }
+    if (c.dr && !this.canStillDefend(L)) { s.stack.pop(); this.e('fizzle', { iid: L.i, id: o.c }); this.move(L.i, 'graveyard'); this.setPrio(); return; } // [5.3.2b]
+    if (S.split && !L.x.half && !L.x.right) { L.x.right = 1; S.right(this, o, L); this.setPrio(); return; } // melded: right half first, then players may respond [5.3.4d]
     L.going = 1;
     if (S.play) S.play(this, o, L);
     this.task({ t: 'finish', L });
+  }
+  canStillDefend(L) {
+    const s = this.s, l = s.chain.length ? this.link() : null;
+    return !!l && s.st === 'reaction' && !(L.from === 'hand' && l.fh && this.hasDom(l.A));
   }
   finish(L) {
     const s = this.s, o = this.o(L.i), c = CARDS[o.c], S = scr(o.c);

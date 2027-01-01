@@ -50,8 +50,13 @@ def('wreck_havoc', { noDR: 1,
   onHit(g, me) { const a = g.P(opp(me.p)).ars; if (a.length) g.ask(me, { prompt: "Turn the opponent's arsenal card face up?", opts: a.slice(), min: 0, max: 1, force: 1 }, 'flip'); },
   flip(g, me, [i]) { if (i === undefined) return; const o = g.o(i); if (o.fd) { delete o.fd; g.e('flip', { player: o.o, iid: i, id: o.c }); g.faceUpArsenal(i, 'arsenal'); } if (g.c(i).dr) g.destroy(i); } });
 def('oasis_respite', { play(g, me) {
-  const l = g.s.chain.length ? g.link() : null, st = g.s.stack.find((x) => x.A);
-  g.fx({ k: 'shield', p: me.p, n: 4, only: l && !l.res ? l.A.i : st ? st.A.i : null, src: me.c, label: 'Prevent the next 4 damage from one source' });
+  const q = opp(me.p), l = g.s.chain.length ? g.link() : null, src = [];
+  if (l && !l.res && l.A.p === q) src.push(l.A.i); // the likeliest sources first
+  for (const x of g.s.stack) if (x.p === q) src.push(x.i);
+  for (const i of [...g.P(q).wpn, ...g.P(q).arena]) if (g.P(q).wpn.includes(i) || g.c(i).base === 'runechant') src.push(i);
+  g.ask(me, { kind: 'target', prompt: 'Prevent damage from which source?', opts: [...new Set(src)] }, 'from');
+}, from(g, me, [i]) {
+  if (i !== undefined) g.fx({ k: 'shield', p: me.p, n: 4, only: i, src: me.c, label: `Prevent the next 4 damage from ${g.c(i).name}` });
   if (g.P(me.p).life < g.P(opp(me.p)).life) g.life(me.p, 1);
 } });
 def('springboard_somersault', { play(g, me, L) { if (L.from === 'arsenal') L.x.def = 2; } });
@@ -207,8 +212,9 @@ def('rush_of_power', { pow: (g, me, a) => (g.hasGA(a) ? 1 : 0), onHit(g, me) { a
 def('second_strike', { onAttack(g, me, d) { if (g.P(me.p).t.dealt) { g.buffA(A(g, d), 1); g.giveGA(A(g, d)); } } });
 def('static_shock', { onHit(g, me) { if (g.P(me.p).t.lightning) arcane(g, me, 1); } });
 def('sigil_of_suffering', { play(g, me) { arcane(g, me, 1); }, def: (g, me) => (me.z === 'chain' && g.P(me.p).t.arcane ? 1 : 0) });
-def('arcane_seeds_life', { split: 1, play(g, me, L) { if (!L.x.half) { g.create(me.p, 'runechant'); g.create(me.p, 'runechant'); } g.life(me.p, 1); } });
-def('burn_up_shock', { split: 1, play(g, me, L) { if (!L.x.half) g.fx({ k: 'on', ev: 'hit', c: 'burn_up_shock', f: 'burn', i: me.i, p: me.p, src: me.c, label: 'Next hit deals 4 arcane damage' }); arcane(g, me, 1); }, burn(g, me, f, e) { if (e.A.p !== f.p) return; g.s.fx.splice(g.s.fx.indexOf(f), 1); g.trig(me, 'four', {}, f.p); }, four(g, me, d, _, L) { g.damage(me, opp(L.p), 4, 'arcane', null, {}, null, L.p); } });
+// Meld cards: right() is the instant half, play() the action half.
+def('arcane_seeds_life', { split: 1, right(g, me) { g.life(me.p, 1); }, play(g, me, L) { if (L.x.half) return this.right(g, me, L); g.create(me.p, 'runechant'); g.create(me.p, 'runechant'); } });
+def('burn_up_shock', { split: 1, right(g, me) { arcane(g, me, 1); }, play(g, me, L) { if (L.x.half) return this.right(g, me, L); g.fx({ k: 'on', ev: 'hit', c: 'burn_up_shock', f: 'burn', i: me.i, p: me.p, src: me.c, label: 'Next hit deals 4 arcane damage' }); }, burn(g, me, f, e) { if (e.A.p !== f.p) return; g.s.fx.splice(g.s.fx.indexOf(f), 1); g.trig(me, 'four', {}, f.p); }, four(g, me, d, _, L) { g.damage(me, opp(L.p), 4, 'arcane', null, {}, null, L.p); } });
 def('sizzle', nextFx('lightEle', 3, 2, 1, { label: 'Next Lightning or Elemental attack' }));
 def('sprout_strength', nextFx('any', 3, 2, 1, { label: 'Next attack' }));
 def('weave_lightning', nextFx('lightEleAA', 3, 2, 1, { gaFused: 1, label: 'Next Lightning or Elemental attack card (go again if fused)' }));

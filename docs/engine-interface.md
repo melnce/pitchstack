@@ -113,3 +113,8 @@ New event names may appear; ignore unknown ones.
   - New events: `boost{player,iid,banished,goAgain}`, `mark{player}`. `create` has `zone: 'banished'` for a Crouching Tiger made by Pouncing Paws.
   - New yes/no prompts start with `Boost ` and `Crank `.
   - Plasma Barrel Shot has `power: null` in `CARDS`; use the power from `view()`. Crouching Tiger is removed from the game instead of going to the graveyard.
+- 2027-01-01, 14:00 UTC: rule fixes and a stronger bot. Nothing was removed or renamed. Small additions:
+  - Meld cards played with both halves resolve in two steps (right half, then players may respond, then left half), so `resolve` comes twice for the same card.
+  - Meld `play` actions can now have a cost above 0 (Cartilage Crush).
+  - Oasis Respite asks for a source: kind `target`, prompt `Prevent damage from which source?`. Options are cards on the chain, on the stack or in the arena.
+  - New event `fizzle{iid,id}`: a defense reaction failed because the attack has dominate and already has a hand card defending. It goes to the graveyard.
