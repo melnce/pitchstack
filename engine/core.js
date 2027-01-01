@@ -144,7 +144,7 @@ export class G {
   }
   /** Ask a player to pick. Continues at script[c][fn](g, me, picks, d). */
   ask(me, q, fn, d = {}, c = null) {
-    this.task({ t: 'ask', p: q.p ?? me.p, kind: q.kind || 'choose', prompt: q.prompt || '', opts: q.opts, lab: q.labels, min: q.min ?? 1, max: q.max ?? 1, src: me ? me.i : null, c: c || CARDS[me.c].base, f: fn, d, force: q.force });
+    this.task({ t: 'ask', p: q.p ?? me.p, kind: q.kind || 'choose', prompt: q.prompt || '', opts: q.opts, lab: q.labels, min: q.min ?? 1, max: q.max ?? 1, cards: q.cards, src: me ? me.i : null, c: c || CARDS[me.c].base, f: fn, d, force: q.force });
   }
   yesno(me, prompt, fn, d = {}, p = me.p, c = null) { this.ask(me, { p, kind: 'yesno', prompt, opts: ['yes', 'no'], labels: { yes: 'Yes', no: 'No' }, force: 1 }, fn, d, c); }
   /** Optional "you may pay N". fn is called with true/false in picks[0] as 'yes'/'no'. */
@@ -398,7 +398,7 @@ export class G {
         const opts = t.opts.slice();
         const min = Math.min(t.min, opts.length);
         if (!opts.length || (!t.force && opts.length <= min)) { this.task({ t: 'call', i: t.src, c: t.c, f: t.f, picks: opts, d: t.d }); return; }
-        this.s.pend = { kind: t.kind, p: t.p, prompt: t.prompt, opts, lab: t.lab, min, max: Math.min(t.max, opts.length), pk: [], src: t.src, c: t.c, f: t.f, d: t.d };
+        this.s.pend = { kind: t.kind, p: t.p, prompt: t.prompt, opts, lab: t.lab, cards: t.cards, min, max: Math.min(t.max, opts.length), pk: [], src: t.src, c: t.c, f: t.f, d: t.d };
         return;
       }
       case 'pay': {
@@ -433,6 +433,7 @@ export class G {
 
   advance() {
     const s = this.s;
+    if (s.trig.length && this.orderTriggers()) return;
     if (s.trig.length) { // turn player's triggers go on first, so they resolve last [1.10.2d]
       const T = s.trig; s.trig = [];
       for (const p of [s.tp, other(s.tp)]) for (const t of T.filter((x) => x.p === p).reverse()) {
@@ -448,6 +449,24 @@ export class G {
     const endTurn = s.st === 'main' && p === s.tp && !s.stack.length;
     if (acts.length === 1 && s.auto && !endTurn) return this.pass();
     s.pend = { kind: 'priority', p, prompt: this.prioPrompt(p), acts, src: null };
+  }
+  /** A player whose own triggers differ chooses their order [6.6.6b]. Returns true if it asked. */
+  orderTriggers() {
+    const s = this.s;
+    for (const p of [s.tp, other(s.tp)]) {
+      const groups = new Map();
+      for (const t of s.trig) if (t.p === p && !t.ord) { const k = `${t.c}:${t.f}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+      const keys = [...groups.keys()].filter((k) => !isCalm(k));
+      if (keys.length < 2) continue;
+      const lab = {}, cards = {};
+      keys.forEach((k, n) => {
+        const g = groups.get(k), t = g[0], own = this.c(t.i), given = t.c !== '$' && own.base !== t.c && Object.values(CARDS).find((c) => c.base === t.c);
+        lab['t' + n] = (given ? `${given.name} (on ${own.name})` : own.name) + (g.length > 1 ? ` x${g.length}` : ''); cards['t' + n] = t.i;
+      });
+      this.ask(this.o(s.P[p].hero), { p, kind: 'order', prompt: 'Several of your effects happen now. Pick the one that happens first.', opts: keys.map((_, n) => 't' + n), labels: lab, cards, min: keys.length - 1, max: keys.length - 1, force: 1 }, 'trigOrder', { p, keys }, '$');
+      return true;
+    }
+    return false;
   }
   prioPrompt(p) {
     const s = this.s;
@@ -895,7 +914,17 @@ export class G {
 }
 
 // Engine-level continuations and keyword triggers (script name '$').
+// Triggers whose order can't matter: wear on equipment, and start-of-turn tokens. Players aren't asked about these.
+const CALM = new Set(['break', 'battleworn', 'temper', 'guardwell', 'suspense'].map((f) => '$:' + f).concat(['might', 'agility', 'vigor', 'seismic_surge', 'frailty', 'embodiment_of_earth'].map((c) => c + ':pop')));
+const isCalm = (k) => CALM.has(k);
 export const ENG = {
+  trigOrder(g, me, picks, { p, keys }) {
+    const want = [...picks, ...keys.map((_, n) => 't' + n).filter((k) => !picks.includes(k))].map((k) => keys[+k.slice(1)]);
+    const rank = (t) => { const n = want.indexOf(`${t.c}:${t.f}`); return n < 0 ? -1 : n; };
+    const mine = g.s.trig.filter((t) => t.p === p).sort((a, b) => rank(a) - rank(b)); // stable: equal ones keep their order
+    for (const t of mine) t.ord = 1;
+    g.s.trig = [...mine, ...g.s.trig.filter((t) => t.p !== p)];
+  },
   maypay(g, me, [a], d) { if (a === 'yes') g.pay(d.p, d.n); g.then(me, d.f, [a], d.d, d.base); },
   arsenal(g, me, picks) { if (picks.length) g.toArsenal(picks[0]); },
   pitchOrder(g, me, picks) { for (const i of picks) { const p = g.o(i).o; g.move(i, 'deck', { bottom: true }); g.e('return', { player: p, iid: i, to: 'deckBottom', from: 'pitch' }); } },

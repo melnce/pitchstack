@@ -21,7 +21,7 @@ Plain JavaScript (ES modules), no dependencies, runs in Node and in the browser.
 Current data call: `python3 -I tools/build-cards.py card.json cards-data.js DVR RVD SDO SBR SKA SAZ SBL SBA SDA SFA SBZ`
 
 ## Known simplifications
-- When one player has several triggers at once, they go on the stack in the order they happened; the player is not asked to order them.
+- A player with several different triggers at once picks their order (`orderTriggers` in `core.js`). Triggers whose order can't matter are not asked about: equipment wearing out, Might, Agility, Vigor and similar tokens. Copies of the same effect count as one.
 - Glisten puts all counters on one weapon.
 - Optional charge, fusion and reveal costs are chosen after pitching instead of before.
 - Allies, other heroes' mechanics (combo, phantasm, stealth...) are not built yet.
@@ -35,8 +35,12 @@ Current data call: `python3 -I tools/build-cards.py card.json cards-data.js DVR 
 
 ## Bot settings already tried
 - `hand` (what a card in hand is worth) at 3.4 to 6 for the ten decks other than Dash: 3.4, 4 and 4.5 made no clear difference, 6 was worse in mirror matches (89 of 240). It stays at 2.6.
-- Blocks on the opponent's turn judged at the end of the bot's own next turn (`FAR` in `bot.js`): clear gain for Bravo, Kayo, both starter decks, Azalea and Dash, worse for the other five, so it is on for those six only.
+- Blocks on the opponent's turn judged at the end of the bot's own next turn (`FAR` in `bot.js`): on for Bravo, Kayo, both starter decks, Azalea, Dash and Boltyn. No gain for Silver Age Dorinthea, Briar, Fai and Blaze (83 of 200 mirror games).
 - No gain: comparing whole blocks including over-blocking, look-ahead for pitching, 48 instead of 24 playouts, a higher value for unused one-shot equipment (this one lost games).
 - The bot of 2027-01-01 afternoon beat the morning's bot in 150 of 242 mirror games, and won 131 of 220 against the field where the old one won 114.
 - To compare two versions: copy the old folder and run `OLD=/path/to/old node test/bench.mjs deck smart 20 0 deck`.
 - Blocking numbers in `K` (`card` 0.3 and 0.8, `more` 1.6, `hit` 2.5): nothing held up. `hit` 2.5 won 87 of 160 mirror games, then 150 of 300 on fresh ones.
+- `MORE` (what each further blocking card costs) at 0.8, 1.2, 1.6, 2 and 2.5 with the basic bot, 1,000 games per deck: 2 is best overall, 0.8 is best for both Dorinthea decks. Confirmed on fresh games.
+- `KEEP` (extra price for blocking with a hand card) at 0, 1, 2, 3 and 5 for every deck: helps Boltyn, Dash and Fai, makes the others worse. For both Dorinthea decks each step up lost more games.
+- Blaze: playing Whisper of the Oracle early just for the energy lost games (349 instead of 423 of 1,000). Casting Wizard instants on the opponent's turn and using Blaze's ability only when it unlocks a spell helped most.
+- Look-ahead bot against the field (12 playouts, 60 fresh games per deck, opponents on the version of 13:50 UTC), old and new: Blaze 15 and 31, Boltyn 17 and 37, starter Dorinthea 18 and 15, starter Rhinar 14 and 16. The starter decks did not get better: mirror games of the new starter Dorinthea bot against the old one ended 107 of 200.

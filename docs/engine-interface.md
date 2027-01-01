@@ -118,3 +118,7 @@ New event names may appear; ignore unknown ones.
   - Meld `play` actions can now have a cost above 0 (Cartilage Crush).
   - Oasis Respite asks for a source: kind `target`, prompt `Prevent damage from which source?`. Options are cards on the chain, on the stack or in the arena.
   - New event `fizzle{iid,id}`: a defense reaction failed because the attack has dominate and already has a hand card defending. It goes to the graveyard.
+- 2027-01-01, 14:40 UTC: players order their own triggers. When several different effects of one player trigger at once, `legal()` asks that player. About one prompt per game.
+  - kind `order`, prompt `Several of your effects happen now. Pick the one that happens first.`
+  - Actions look like `{id:'pick:t0', key:'t0', iid:null, card:<iid of the card the effect comes from>, label:'Runechant x2'}`. `iid` is null because these are effects, not cards: show the card from `card`, with `label` as its caption.
+  - The player picks all but the last one, one at a time (`min` = `max` = number of effects minus 1). `picked` holds the keys chosen so far.

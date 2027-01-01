@@ -4,6 +4,8 @@ const eq = assert.equal, ok = assert.ok, B = 'titanium_bauble_blue';
 const mk = (a, b, o) => new T({ decks: [a + '_sa', b + '_sa'], ...o });
 /** put a card id into a zone directly */
 const put = (t, p, id, zone, key) => { const P = t.P[p], i = P.deck.shift(); t.s.o[i].c = id; t.s.o[i].z = zone; P[key].push(i); return i; };
+/** keep the order in which triggers happened */
+const inOrder = (t) => { while (t.d.kind === 'order' && /^Several/.test(t.d.prompt)) t.do('pick'); return t; };
 const pitchAll = (t) => { while (t.d.kind === 'pitch') t.do('pick'); return t; };
 
 test('Dorinthea: second swing after a hit, counter on the second hit, lost after a dull turn', () => {
@@ -84,8 +86,8 @@ test('Death Dealer loads and draws', () => {
 });
 test('Bloodrot Pox, Frailty, Inertia', () => {
   const t = mk('azalea', 'dorinthea', { hands: [['lace_with_bloodrot_red', 'lace_with_frailty_red', 'lace_with_inertia_red'], ['sharpen_steel_red', B]], ars: ['searing_shot_red', null] });
-  t.play('lace_with_bloodrot').play('lace_with_frailty').play('lace_with_inertia').play('searing_shot').block(); t.close(); eq(t.life(1), 20 - 13 - 1); eq(t.P[1].arena.length, 3);
-  t.endTurn(); t.act_('dawnblade'); t.pitch(B); eq(t.power(), 2); t.close(); t.pass(); if (t.d.kind === 'yesno') t.pick('no'); eq(t.life(1), 4); eq(t.P[1].arena.length, 0); eq(t.P[1].hand.length, 4);
+  t.play('lace_with_bloodrot').play('lace_with_frailty').play('lace_with_inertia').play('searing_shot').block(); inOrder(t); t.close(); eq(t.life(1), 20 - 13 - 1); eq(t.P[1].arena.length, 3);
+  t.endTurn(); t.act_('dawnblade'); t.pitch(B); eq(t.power(), 2); t.close(); t.pass(); inOrder(t); if (t.d.kind === 'yesno') t.pick('no'); eq(t.life(1), 4); eq(t.P[1].arena.length, 0); eq(t.P[1].hand.length, 4);
 });
 test('Widowmaker: no defense reactions, +3 if fewer than 2 defend', () => {
   const t = mk('azalea', 'bravo', { hands: [[B], ['staunch_response_red', B, B]], ars: ['widowmaker_yellow', null] }); t.play('widowmaker').pitch(B); eq(t.power(), 6); t.block(B); ok(!t.has('play', 'staunch_response')); t.close(); eq(t.life(1), 17);
@@ -108,7 +110,7 @@ test('Edict of Steel: Flurry allows a second swing', () => {
 test('Briar: Embodiments, runechants', () => {
   const t = mk('briar', 'dorinthea', { hands: [['arcane_seeds_life_red', 'sizzle_red', 'snatch_red', 'fry_red'], []] });
   t.play('arcane_seeds_life'); eq(t.life(0), 21); eq(t.P[0].arena.length, 2); t.play('sizzle'); eq(t.P[0].arena.length, 3);
-  t.play('snatch'); eq(t.life(1), 18); t.until((s) => s.st === 'resolution'); eq(t.life(1), 14); eq(t.P[0].ap, 1); eq(t.view(0).players[0].arena.some((c) => c.id === 'embodiment_of_earth'), true);
+  t.play('snatch'); inOrder(t); eq(t.life(1), 18); t.until((s) => s.st === 'resolution'); eq(t.life(1), 14); eq(t.P[0].ap, 1); eq(t.view(0).players[0].arena.some((c) => c.id === 'embodiment_of_earth'), true);
   t.play('fry'); eq(t.power(), 6);
 });
 test('Meld half as an instant on the opponent turn', () => {

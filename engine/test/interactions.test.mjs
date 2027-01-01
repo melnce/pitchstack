@@ -74,3 +74,18 @@ test('Fealty makes a Ninja card Draconic; it is spent by the next card even if t
 test('Intimidated cards come back at the start of the end phase', () => {
   const t = new T({ hands: [['clearing_bellow_blue'], [B, B]] }); t.play('clearing_bellow'); main(t); eq(t.P[1].hand.length, 1); t.endTurn(); eq(t.P[1].hand.length, 2);
 });
+test('The player orders their own different triggers; equal ones and harmless ones are not asked about', () => {
+  for (const first of ['Runechant', 'Embodiment of Lightning']) {
+    const t = mk('briar', 'dorinthea', { hands: [['snatch_red'], []] }); put(t, 0, 'runechant'); put(t, 0, 'runechant'); put(t, 0, 'embodiment_of_lightning');
+    t.play('snatch'); eq(t.d.kind, 'order'); eq(t.d.player, 0); eq(t.d.actions.length, 2); ok(t.d.actions.some((a) => a.label === 'Runechant x2' && t.s.o[a.card].c === 'runechant'));
+    t.do('pick', t.d.actions.find((a) => a.label.startsWith(first)).key); main(t);
+    const ids = t.log.filter((e) => e.e === 'resolve' && /runechant|embodiment/.test(e.id)).map((e) => e.id); eq(ids.length, 3); eq(ids[0], first.toLowerCase().replaceAll(' ', '_')); eq(t.life(1), 14);
+  }
+  const u = mk('kayo', 'dorinthea', { hands: [[], []], tp: 1 }); put(u, 0, 'might'); put(u, 0, 'vigor'); put(u, 0, 'agility'); u.endTurn(); u.until((s) => s.st === 'main'); eq(u.log.filter((e) => e.e === 'destroy').length, 3); eq(u.P[0].res, 1);
+});
+test('Ponder before Inertia loses the drawn card, Inertia first keeps it', () => {
+  for (const [first, hand] of [['Ponder', 0], ['Inertia', 1]]) {
+    const t = mk('blaze', 'azalea', { hands: [[B, B], []] }); put(t, 0, 'inertia'); put(t, 0, 'ponder'); t.pass(); to(t, 'order'); t.do('pick', t.d.actions.find((a) => a.label === first).key);
+    if (t.s.st === 'endArsenal') eq(t.P[0].hand.length, hand); else eq(hand, 0); eq(t.P[0].arena.some((i) => ['inertia', 'ponder'].includes(t.s.o[i].c)), false);
+  }
+});

@@ -50,7 +50,7 @@ export function legal(s) {
   const name = (x) => (typeof x === 'number' ? CARDS[s.o[x].c].name : x);
   const verb = { pitch: (x) => `Pitch ${name(x)} (${CARDS[s.o[x].c].pitch})`, defend: (x) => `Defend with ${name(x)} (${new G(s).defense(x)})`, arsenal: (x) => `Arsenal ${name(x)}` }[q.kind];
   const actions = [];
-  if (!q.pk.length || q.pk.length < q.max) for (const x of opts) actions.push({ id: `pick:${x}`, type: 'pick', iid: typeof x === 'number' ? x : null, key: x, label: (q.lab && q.lab[x]) || (verb ? verb(x) : name(x)) });
+  if (!q.pk.length || q.pk.length < q.max) for (const x of opts) actions.push({ id: `pick:${x}`, type: 'pick', iid: typeof x === 'number' ? x : null, key: x, ...(q.cards ? { card: q.cards[x] } : {}), label: (q.lab && q.lab[x]) || (verb ? verb(x) : name(x)) });
   if (q.pk.length >= q.min && (q.kind === 'defend' || q.min < q.max || q.min === 0)) actions.push({ id: 'done', type: 'done', label: q.kind === 'defend' ? (q.pk.length ? 'Confirm blocks' : 'No block') : q.kind === 'arsenal' ? 'Keep nothing' : q.pk.length ? 'Done' : 'None' });
   return { ...base, actions };
 }

@@ -7,12 +7,15 @@ import { G } from './core.js';
 import { legal, applyInPlace, clone, clone as cloneState } from './index.js';
 import { determinize } from './hidden.js';
 
-export const K = { card: 0.5, more: 0.8, hit: 1, eq: 1.3, deck: 0.25, hand: 2.6, wpn: 0 };
+export const K = { card: 0.5, hit: 1, eq: 1.3, deck: 0.25, hand: 2.6, wpn: 0, ars: 2.5, energy: 0 };
 /** What a card in hand is worth to heroes that need several cards for one good turn. Too low and the bot blocks with everything. Found by playing test games. */
-const HAND = { dash: 5 };
+/** What one more blocking card costs; low for the heroes whose weapon swings on a small hand. */
+const MORE = { dorinthea_ironsong: 0.8, dorinthea_quicksilver_prodigy: 0.8, dorinthea: 0.8 };
+const HAND = { dash: 5, boltyn: 4.5 };
+const KEEP = { boltyn: 2, dash: 3, fai: 1 }; // extra price for defending with a hand card, for heroes that need cards for their own turn
 /** On the opponent's turn these heroes think to the end of their own next turn, so a block is weighed against the attack it costs.
- *  For the other five heroes it lost games: the simple bot that plays out the turns doesn't play their turns well enough. */
-const FAR = new Set(['rhinar', 'dorinthea_quicksilver_prodigy', 'bravo_flattering_showman', 'kayo', 'azalea', 'dash']);
+ *  For the other heroes it lost games: the simple bot that plays out the turns doesn't play their turns well enough. */
+const FAR = new Set(['rhinar', 'dorinthea_quicksilver_prodigy', 'bravo_flattering_showman', 'kayo', 'azalea', 'dash', 'boltyn']);
 let seed = 1;
 
 export const setBotSeed = (n) => { seed = n | 0; };
@@ -26,6 +29,7 @@ function keepValue(s, i) {
   if (!c.playable) return c.pitch ? 1 : 0.5;
   let v = c.power !== null ? c.power - 0.9 * (c.cost || 0) + 1 : 3;
   if (c.dr) v = 2.5;
+  if (scr(c.id).arc) v = scr(c.id).arc(c) + 1.5 - 0.5 * (c.cost || 0); // damage that can't be blocked
   if (c.kw.Boost) v += 2.2; // it can attack and keep the turn going
   return v + (c.pitch === 1 ? 1 : c.pitch === 3 ? -1 : 0);
 }
@@ -50,7 +54,7 @@ function basic(s, d) {
       const val = (a) => {
         const i = a.iid, c = CARDS[o[i].c], df = Math.min(g.defense(i), left);
         const k = d.k || K, hit = df >= left ? k.hit : 0; // stops the hit
-        let cost = o[i].z === 'hand' ? Math.max(1, keepValue(s, i) * k.card) + used * k.more : 0.6 + g.defense(i) * (c.kw.Battleworn || c.kw.Temper ? 0.8 : k.eq);
+        let cost = o[i].z === 'hand' ? Math.max(1, keepValue(s, i) * k.card) + used * (k.more ?? MORE[s.o[me.hero].c] ?? 2) + (k.keep ?? KEEP[o[me.hero].c] ?? 0) : 0.6 + g.defense(i) * (c.kw.Battleworn || c.kw.Temper ? 0.8 : k.eq);
         if (!df && !scr(o[i].c).onDefend) cost = 99;
         return (df + hit) * life - cost;
       };
@@ -73,7 +77,7 @@ function basic(s, d) {
         if (me.t.charged && done && rnd() < 0.5) return done;
         return best(A.filter((a) => a.iid != null), (a) => (CARDS[o[a.iid].c].pitch === 2 ? 2 : 0) - keepValue(s, a.iid) * 0.5);
       }
-      if (/^(Reveal|Prevent damage from)/.test(d.prompt)) return A[0];
+      if (/^(Reveal|Prevent damage from|Several of your effects)/.test(d.prompt)) return A[0];
       if (done && rnd() < 0.35) return done;
       if (/discard/i.test(d.prompt) || /bottom/i.test(d.prompt)) { const p = A.filter((a) => a.iid != null); if (p.length) return best(p, (a) => -keepValue(s, a.iid)); }
       return pickRandom(A);
@@ -93,19 +97,34 @@ function boostWanted(s, me, foe) {
   if (me.deck.length <= 6 && foe.life > 8) return false;
   return me.ap <= 1 && followUp(s, me, 1);
 }
+/** Is there a spell Blaze can both unlock with energy and pay for? */
+function blazeCan(s, g, me, p) {
+  const e = g.n(me.hero, 'energy');
+  return me.hand.some((i) => { const c = CARDS[s.o[i].c], S = scr(c.id); return S.arc && S.arc(c) <= e && g.canPay(p, g.cost(p, i), i); });
+}
 function priority(s, d, g, me, foe, l, pass) {
   const o = s.o, acts = d.actions.filter((a) => a !== pass);
   const mine = s.tp === d.player;
   if (s.st === 'reaction' && !s.stack.length) {
     const gap = g.atkPower(l.A) - g.linkDef(l);
+    const hand0 = me.hand.reduce((n, i) => n + (CARDS[o[i].c].pitch || 0), me.res);
     const R = acts.filter((a) => a.type === 'play' || a.type === 'activate');
     if (l.A.p === d.player && !g.hasGA(l.A) && followUp(s, me)) { // abilities that let the attack go again, when there is something to follow up with
       const y = R.find((a) => CARDS[o[a.iid]?.c]?.hero && /go again/.test(a.label)); if (y) return y;
     }
-    if (l.A.p === d.player) { const x = R.filter((a) => CARDS[o[a.iid].c].ar && a.cost <= me.res + 3); if (x.length && (gap > -3 || foe.life <= gap + 3)) return best(x, (a) => keepValue(s, a.iid) - a.cost); return pass; }
+    if (l.A.p === d.player) { const x = R.filter((a) => CARDS[o[a.iid].c].ar && a.cost <= me.res + 3); if (x.length && (gap > -3 || foe.life <= gap + 3)) {
+        const more = !g.hasGA(l.A) && (followUp(s, me) || (l.A.w && !me.t.dori && o[l.A.i].c === 'dawnblade_resplendent' && me.hand.length > 1 && hand0 >= 1)); // is go again worth anything?
+        return best(x, (a) => keepValue(s, a.iid) - a.cost + (/go again/.test(CARDS[o[a.iid].c].text) ? (more ? 6 : -3) : 0));
+      }
+      return pass; }
     const x = R.filter((a) => CARDS[o[a.iid].c].dr || scr(o[a.iid].c).abil);
     if (gap > 0 && x.length && (gap >= 3 || gap >= me.life)) return best(x, (a) => (CARDS[o[a.iid].c].defense || 2) - a.cost * 0.5);
     return pass;
+  }
+  if (!mine && !s.stack.length && s.st !== 'reaction') { // spells at instant speed, once blocking is over
+    const sp = acts.filter((a) => a.type === 'play' && a.inst && scr(CARDS[o[a.iid].c].id).arc);
+    if (sp.length) return best(sp, (a) => scr(o[a.iid].c).arc(CARDS[o[a.iid].c]));
+    if (s.st === 'main' || s.st === 'resolution') { const y = acts.find((a) => CARDS[o[a.iid].c].id === 'blaze_firemind' && blazeCan(s, g, me, d.player)) || acts.find((a) => a.type === 'play' && a.inst && a.cost === 0); if (y) return y; }
   }
   if (!mine || s.stack.length) { const x = acts.filter((a) => a.type === 'play' && a.cost === 0 && a.from === 'hand' && /Gain \d\{h\}|Prevent/.test(CARDS[o[a.iid].c].text)); return x.length && rnd() < 0.3 ? x[0] : pass; }
   // own turn: cheap set-up first while there is an attack to use it on, then the biggest attack
@@ -115,23 +134,28 @@ function priority(s, d, g, me, foe, l, pass) {
   const k = d.k || K, lucky = rnd() < 0.3;
   const attackOf = (i, w = false) => { const n = s.an, A = g.newAttack(d.player, i, w); s.an = n; return A; }; // what-if: leaves the state alone
   const bow = me.wpn.some((i) => CARDS[o[i].c].has('Bow') && !o[i].u?.a0) && me.hand.some((i) => CARDS[o[i].c].has('Arrow')); // an arrow can still be loaded
+  const charges = (i) => /charge your (hero's )?soul/.test(CARDS[o[i].c].text || '') && me.hand.some((x) => x !== i);
   const keepsGoing = (i, w = false) => { // would this attack have go again once it is a chain link itself (Draconic links count it)?
     const A = attackOf(i, w); if (s.fx.some((f) => f.k === 'drac' && f.p === d.player)) A.drac = 1;
     s.chain.push({ A, tgt: 1 - d.player, def: [], n: s.chain.length + 1, fh: 0 });
-    try { return g.hasGA(A); } finally { s.chain.pop(); }
+    const was = me.t.charged; if (!w && charges(i)) me.t.charged = (was || 0) + 1; // it will charge as it is played
+    try { return g.hasGA(A); } finally { s.chain.pop(); if (was === undefined) delete me.t.charged; else me.t.charged = was; }
   };
   const score = (a) => {
     const c = CARDS[o[a.iid].c], self = a.type === 'play' && a.from === 'hand' ? c.pitch || 0 : 0;
     if (a.type === 'play' && scr(c.id).arc) return scr(c.id).arc(c) + 1.5 - a.cost * 0.5 + (a.inst ? 3 : 0); // direct damage
+    const spells = me.hand.filter((i) => scr(o[i].c).arc).length;
     if (a.type === 'play' && c.naa) {
       if (bow && a.from === 'arsenal' && /arrow|Ranger/.test(c.text) && hand - a.cost >= 1) return 20; // play the stored pump, then load
       if (!atk.filter((x) => x !== a).length) return c.kw['Go again'] ? 0.5 : 2;
+      if (c.base === 'second_swing' && !me.t.wAtk) return atk.some((x) => x.attack) ? 0.2 : 1; // does nothing before a weapon attack
       const cheapest = Math.min(...atk.filter((x) => x.iid !== a.iid).map((x) => x.cost));
       return hand - self - a.cost >= cheapest ? 20 - a.cost : 1;
     }
-    if (a.attack) { return g.atkPower(attackOf(a.iid, true)) + (k.wpn ?? K.wpn) + (keepsGoing(a.iid, true) ? 4 : 0) - a.cost * 0.4; }
-    if (c.aa) return g.power(a.iid) + (keepsGoing(a.iid) ? 4 : c.kw.Boost ? 2 : 0) - a.cost * 0.8 + (a.from === 'arsenal' ? 1 : 0);
-    if (c.hero && c.id === 'blaze_firemind') return 12;
+    if (a.attack) { const pw = g.atkPower(attackOf(a.iid, true)); return pw <= 0 ? 0.2 : pw + (k.wpn ?? K.wpn) + (keepsGoing(a.iid, true) ? 4 : 0) - a.cost * 0.4; }
+    if (c.aa) return g.power(a.iid) + (keepsGoing(a.iid) ? 4 : c.kw.Boost ? 2 : 0) + (!me.t.charged && charges(a.iid) ? 2 : 0) - a.cost * 0.8 + (a.from === 'arsenal' ? 1 : 0);
+    if (c.id === 'blaze_firemind') return blazeCan(s, g, me, d.player) ? 12 : 0.2;
+    if (c.id === 'crucible_of_aetherweave') return spells && hand >= 3 ? 11 : 0.2;
     if (c.hero && c.id === 'fai') return a.cost === 0 ? 12 : 0.2; // gets cheaper with every Draconic link
     if (c.id === 'plasma_barrel_shot') { // load the gun when the pitch for it isn't needed for an attack
       const costs = atk.filter((x) => !x.attack).map((x) => x.cost);
@@ -139,6 +163,7 @@ function priority(s, d, g, me, foe, l, pass) {
     }
     if (c.has('Bow')) return bow && !me.ars.length ? 15 : 0.2;
     if (c.id === 'azalea') return me.ars.length && !(CARDS[o[me.ars[0]].c].has('Arrow') || (CARDS[o[me.ars[0]].c].naa && bow)) ? 14 : 0.3;
+    if (a.type === 'activate' && a.cost && atk.length && hand - a.cost < Math.min(...atk.map((x) => x.cost))) return 0.2; // would leave nothing for the attack
     if (a.type === 'activate') return lucky && wp ? 19 : 0.2;
     return 0.2;
   };
@@ -152,9 +177,10 @@ function evaluate(s, p, k = K) {
   const val = (q) => {
     const P = s.P[q]; let v = P.life + (P.life < 6 ? (P.life - 6) * 0.6 : 0);
     for (const i of P.hand) v += (HAND[s.o[P.hero].c] ?? k.hand ?? K.hand) + 0.1 * Math.min(4, keepValue(s, i));
-    for (const i of P.ars) v += CARDS[s.o[i].c].playable ? 2.5 : CARDS[s.o[i].c].has('Mentor') ? 1.5 : -1;
+    for (const i of P.ars) v += CARDS[s.o[i].c].playable ? (k.ars ?? K.ars) : CARDS[s.o[i].c].has('Mentor') ? 1.5 : -1;
     for (const i of P.eq) v += 0.3 + Math.max(0, (CARDS[s.o[i].c].defense || 0) + ((s.o[i].n && s.o[i].n.defense) || 0));
     for (const i of P.wpn) v += 2 * ((s.o[i].n && s.o[i].n.power) || 0);
+    if (s.o[P.hero].n?.energy) v += (k.energy ?? K.energy) * Math.min(6, s.o[P.hero].n.energy);
     v += P.deck.length * (k.deck ?? K.deck) + P.arena.length * 0.8 + P.soul.length * 0.7;
     return v;
   };
@@ -165,8 +191,8 @@ function playout(s, p, turns, kn) {
   while (!s.over && s.turn < stop && k++ < 400) { const d = legal(s); d.k = kn; applyInPlace(s, basic(s, d)); }
   return evaluate(s, p, kn);
 }
-function smart(s, d, { playouts = 24, turns = 0 } = {}) {
-  turns ||= s.tp !== d.player && FAR.has(s.o[s.P[d.player].hero].c) ? 2 : 1;
+function smart(s, d, { playouts = 24, turns = 0, far = FAR.has(s.o[s.P[d.player].hero].c) } = {}) {
+  turns ||= s.tp !== d.player && far ? 2 : 1;
   let A = d.actions;
   if (A.length === 1) return A[0];
   if (d.kind === 'pitch' || d.kind === 'order') return basic(s, d);
