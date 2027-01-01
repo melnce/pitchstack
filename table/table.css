@@ -34,7 +34,7 @@ button:focus-visible,.card:focus-visible{outline:3px solid #fff;outline-offset:2
 .can{cursor:pointer}.can:after,.sel:after{content:"";position:absolute;inset:calc(var(--w)*-.022 - 1px);border-radius:calc(var(--w)*.07);border:max(2px,calc(var(--w)*.026)) solid var(--use);box-shadow:0 0 calc(var(--w)*.13) calc(var(--w)*.03) var(--use);pointer-events:none}
 [data-mode=pitch] .can{--use:var(--pc,#fff)}.can:active .face{filter:brightness(1.25)}
 .sel:after{border-color:#fff;border-width:max(3px,calc(var(--w)*.04))}
-.dim:not(:hover) .face{filter:brightness(.72) saturate(.75)}.tap .face{filter:grayscale(.75) brightness(.6)}.piled:hover .face{filter:brightness(1.25)}.piled{cursor:pointer}
+.dim:not(:hover) .face{filter:brightness(.72) saturate(.75)}.tap:not(.can) .face{filter:grayscale(.75) brightness(.6)}.piled:hover .face{filter:brightness(1.25)}.piled{cursor:pointer}
 .past .gem,.piled .gem{display:none}.past .face{filter:brightness(.85)}.pitched .gem{display:none}
 .stacked,.attacking{--z:1}.attacking .face,.stacked .face{box-shadow:0 calc(8*var(--u)) calc(22*var(--u)) #000d}
 .badge{position:absolute;left:50%;top:calc(var(--w)*-.08);transform:translateX(-50%);background:var(--ivory);color:var(--ink);font:800 max(12px,calc(var(--w)*.13))/1 var(--body);padding:.28em .6em;border-radius:.3em;white-space:nowrap;box-shadow:0 2px 6px #000a;z-index:3}

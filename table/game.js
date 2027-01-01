@@ -53,7 +53,10 @@ function decide(t,d){const on=new Set,all=[t.me,t.opp];for(const p of all)for(co
  else if(d.kind=='order'&&/pitched/.test(d.prompt)){D.prompt='Put your pitched cards under your deck';D.hint='The first one you click is the first you’ll draw again.'}
  else if(d.kind=='order'&&/your effects/.test(d.prompt)){D.prompt=d.picked?.length?'Which effect happens next?':'Which effect happens first?';D.hint='Several of your effects trigger together. Pick them in the order you want.'}
  else{D.selectLabel=d.kind=='arsenal'?'Store':'Chosen';if(multi){D.none='No thanks';D.confirm='Confirm'}}
+ const q=/^([^?]+\?) (.+)$/.exec(D.prompt);if(q&&!D.hint){D.prompt=q[1];D.hint=q[2]}
  D.mode={defend:'block',pitch:'pitch',arsenal:'store',priority:'play'}[d.kind]||'pick';
+ // cards promised to a charge or fusion stay in hand until the price is paid
+ if(d.cancelable)for(const l of s.stack||[])for(const i of l.x?.res||[])for(const c of t.me.hand)if(c.id==String(i))c.note=/\bcharge/i.test(info(s.o[l.i].c).text)?'To charge':'To fuse';
  if(d.cancelable&&undo)t.actions.push({id:'cancel',label:'Take it back',card:null});
  return t}
 const cardOf=iid=>{const v=E.view(s,ME);let r=null;const w=o=>{if(!o||typeof o!='object'||r)return;if(o.iid===iid&&o.id&&!o.hidden){r=o.id;return}Object.values(o).forEach(w)};w(v.players);if(!r&&E.legal(s).actions.some(a=>a.iid===iid))w(E.view(s,'all').players[ME]);if(!r){const a=E.legal(s).actions.find(a=>a.iid===iid);r=a?.cardId||null}return r};
