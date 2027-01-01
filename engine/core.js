@@ -144,13 +144,18 @@ export class G {
   }
   /** Ask a player to pick. Continues at script[c][fn](g, me, picks, d). */
   ask(me, q, fn, d = {}, c = null) {
-    this.task({ t: 'ask', p: q.p ?? me.p, kind: q.kind || 'choose', prompt: q.prompt || '', opts: q.opts, lab: q.labels, min: q.min ?? 1, max: q.max ?? 1, cards: q.cards, src: me ? me.i : null, c: c || CARDS[me.c].base, f: fn, d, force: q.force });
+    this.task({ t: 'ask', p: q.p ?? me.p, kind: q.kind || 'choose', prompt: q.prompt || '', opts: q.opts, lab: q.labels, min: q.min ?? 1, max: q.max ?? 1, cards: q.cards, undo: q.undo, src: me ? me.i : null, c: c || CARDS[me.c].base, f: fn, d, force: q.force });
   }
-  yesno(me, prompt, fn, d = {}, p = me.p, c = null) { this.ask(me, { p, kind: 'yesno', prompt, opts: ['yes', 'no'], labels: { yes: 'Yes', no: 'No' }, force: 1 }, fn, d, c); }
+  yesno(me, prompt, fn, d = {}, p = me.p, c = null, undo = 0) { this.ask(me, { p, kind: 'yesno', prompt, opts: ['yes', 'no'], labels: { yes: 'Yes', no: 'No' }, force: 1, undo }, fn, d, c); }
   /** Optional "you may pay N". fn is called with true/false in picks[0] as 'yes'/'no'. */
   mayPay(me, n, prompt, fn, d = {}, p = me.p, base = CARDS[me.c].base) {
     if (!this.canPay(p, n)) { this.then(me, fn, ['no'], d, base); return; }
     this.ask(me, { p, kind: 'yesno', prompt, opts: ['yes', 'no'], labels: { yes: `Pay ${n}`, no: 'No' }, force: 1 }, 'maypay', { n, f: fn, d, p, base }, '$');
+  }
+  /** Choose a hand card for an extra cost (optional unless min is 1) while the card is being announced: only cards that leave enough to pay n. Stored in L.x.res; the script's payAdd carries it out. */
+  reserveQ(me, L, n, prompt, fn = 'reserved', pred = null, min = 0) {
+    const res = L.x.res || [], opts = this.P(me.p).hand.filter((i) => !res.includes(i) && (!pred || pred(i)) && this.canPay(me.p, n, [...res, i]));
+    if (opts.length) this.ask(me, { prompt, opts, min, max: 1, force: !min, undo: 1 }, fn, { lid: L.id, n });
   }
   then(me, fn, picks = [], d = {}, c = null) { this.task({ t: 'call', i: me ? me.i : null, c: c || CARDS[me.c].base, f: fn, picks, d }); }
 
@@ -224,9 +229,9 @@ export class G {
 
   // ---------- paying ----------
   pitchVal(i) { return this.c(i).pitch || 0; }
-  /** Can p pay n resources, optionally not using card `ex`, leaving at least `keep` hand cards (or one matching `pred`)? */
+  /** Can p pay n resources, optionally not using card `ex` (or a list of cards), leaving at least `keep` hand cards (or one matching `pred`)? */
   canPay(p, n, ex = null, keep = 0, pred = null) {
-    const P = this.P(p), hand = P.hand.filter((i) => i !== ex);
+    const P = this.P(p), hand = P.hand.filter(Array.isArray(ex) ? (i) => !ex.includes(i) : (i) => i !== ex);
     const test = (cards, leaveN) => {
       let need = n - P.res;
       if (cards.length < leaveN) return false;
@@ -398,17 +403,18 @@ export class G {
         const opts = t.opts.slice();
         const min = Math.min(t.min, opts.length);
         if (!opts.length || (!t.force && opts.length <= min)) { this.task({ t: 'call', i: t.src, c: t.c, f: t.f, picks: opts, d: t.d }); return; }
-        this.s.pend = { kind: t.kind, p: t.p, prompt: t.prompt, opts, lab: t.lab, cards: t.cards, min, max: Math.min(t.max, opts.length), pk: [], src: t.src, c: t.c, f: t.f, d: t.d };
+        this.s.pend = { kind: t.kind, p: t.p, prompt: t.prompt, opts, lab: t.lab, cards: t.cards, ...(t.undo ? { undo: 1 } : {}), min, max: Math.min(t.max, opts.length), pk: [], src: t.src, c: t.c, f: t.f, d: t.d };
         return;
       }
       case 'pay': {
         const P = this.P(t.p);
-        if (t.lid) { const L = this.layer(t.lid); t.n += L.x.extra || 0; delete t.lid; }
+        if (t.lid) { const L = this.layer(t.lid); t.n += L.x.extra || 0; if (L.x.res) { t.ex = L.x.res; delete t.r; } delete t.lid; }
         if (P.res >= t.n) { if (t.n) { P.res -= t.n; this.e('resources', { player: t.p, value: P.res }); } return; }
         const pred = t.r ? SCR[t.r].reserve : null;
-        const ok = P.hand.filter((i) => this.pitchVal(i) > 0 && this.pitchOk(t, i, pred));
+        const hand = t.ex ? P.hand.filter((i) => !t.ex.includes(i)) : P.hand; // cards chosen for an extra cost can't be pitched
+        const ok = hand.filter((i) => this.pitchVal(i) > 0 && this.pitchOk(t, i, pred));
         if (!ok.length) throw new Error('cannot pay ' + JSON.stringify(t));
-        if (ok.length === 1 && P.hand.length === 1) { this.pitchCard(t.p, ok[0]); this.task(t); return; }
+        if (ok.length === 1 && hand.length === 1) { this.pitchCard(t.p, ok[0]); this.task(t); return; }
         this.s.pend = { kind: 'pitch', p: t.p, prompt: `Pitch to pay ${t.n}`, opts: ok, min: 1, max: 1, pk: [], src: t.i ?? null, need: t.n, have: P.res, task: t };
         return;
       }
@@ -423,7 +429,7 @@ export class G {
   pitchOk(t, i, pred) {
     const P = this.P(t.p), res = P.res, hand = P.hand;
     P.hand = hand.filter((k) => k !== i); P.res += this.pitchVal(i);
-    const ok = this.canPay(t.p, t.n, null, t.keep || 0, pred ? (k) => pred(this, k) : null);
+    const ok = this.canPay(t.p, t.n, t.ex || null, t.keep || 0, pred ? (k) => pred(this, k) : null);
     P.hand = hand; P.res = res;
     return ok;
   }
@@ -811,10 +817,11 @@ export class G {
     if (keepN) o.n = keepN;
     s.stack.push(L);
     this.e('play', { player: p, iid: i, id: o.c, from, faceDown: !!wasFd });
-    if (S.declare) S.declare(this, o, L);               // optional costs, modes, targets
+    if (S.declare) S.declare(this, o, L, n);            // optional extra costs are chosen first [5.1.3b] ...
+    if (c.kw.Boost) this.then(o, 'boostQ', [], { lid: L.id, n }, '$');
     this.pay(p, n, { i, lid: L.id, keep: S.keep || 0, r: S.reserve ? c.base : undefined });
-    if (S.payAdd) this.then(o, 'payAdd', [], { lid: L.id });
-    if (c.kw.Boost) this.then(o, 'boostQ', [], { lid: L.id }, '$');
+    if (S.payAdd) this.then(o, 'payAdd', [], { lid: L.id }); // ... and carried out after the resources are paid [5.1.9]
+    if (c.kw.Boost) this.then(o, 'boost', [], { lid: L.id }, '$');
     this.task({ t: 'played', lid: L.id, ap: c.action && !inst ? 1 : 0 });
   }
   activate(p, i, k) {
@@ -944,10 +951,11 @@ export const ENG = {
     g.task(t);
   },
   crank(g, me, [a]) { if (a === 'yes' && g.n(me.i, 'steam')) { g.counter(me.i, 'steam', -1); g.gainAP(me.p); } },
-  boostQ(g, me, _, d) { if (g.top(me.p) !== null) g.yesno(me, `Boost ${g.c(me.i).name}? Banish the top card of your deck; go again if it is a Mechanologist card.`, 'boost', d, me.p, '$'); },
-  boost(g, me, [a], d) {
-    if (a !== 'yes') return;
-    const P = g.P(me.p), t = g.top(me.p), A = g.layer(d.lid).A;
+  boostQ(g, me, _, d) { if (g.top(me.p) !== null) g.yesno(me, `Boost ${g.c(me.i).name}? Banish the top card of your deck; go again if it is a Mechanologist card.`, 'boostSet', d, me.p, '$', 1); },
+  boostSet(g, me, [a], d) { if (a === 'yes') g.layer(d.lid).x.boost = 1; },
+  boost(g, me, _, d) {
+    const L = g.layer(d.lid); if (!L.x.boost || g.top(me.p) === null) return;
+    const P = g.P(me.p), t = g.top(me.p), A = L.A;
     g.banish(t); P.t.boost = (P.t.boost || 0) + 1; P.bc = (P.bc || 0) + 1; A.boosted = 1;
     g.e('boost', { player: me.p, iid: me.i, banished: t, goAgain: g.c(t).has('Mechanologist') });
     if (g.c(t).has('Mechanologist')) g.giveGA(A);

@@ -20,14 +20,23 @@ Plain JavaScript (ES modules), no dependencies, runs in Node and in the browser.
 
 Current data call: `python3 -I tools/build-cards.py card.json cards-data.js DVR RVD SDO SBR SKA SAZ SBL SBA SDA SFA SBZ`
 
+## Extra costs, targets and order
+- Different triggers of one player at once: the player picks the order (`orderTriggers` in `core.js`).
+- Extra costs that need a choice (charge, fusion, boost, Staunch Response, the reveal of Flock of the Feather Walkers) are chosen while the card is announced, before paying: a script's `declare` asks (`g.reserveQ` for hand cards, which then can't be pitched), its `payAdd` carries it out after the resources are paid.
+- Blaze's ability: X is chosen and paid first. The spell is banished when the ability resolves.
+
 ## Known simplifications
-- A player with several different triggers at once picks their order (`orderTriggers` in `core.js`). Triggers whose order can't matter are not asked about: equipment wearing out, Might, Agility, Vigor and similar tokens. Copies of the same effect count as one.
-- Glisten puts all counters on one weapon.
-- Optional charge, fusion and reveal costs are chosen after pitching instead of before.
-- Allies, other heroes' mechanics (combo, phantasm, stealth...) are not built yet.
+Can come up with the eleven decks, but asking would only add clicks:
+- Damage spells and effects hit the opponent without asking, except the three that reward the damage itself (Aether Quickening, Turn to Mindfire, Open the Flood Gates), which ask which hero. Oasis Respite always protects you, Entangling Shot always taps the opponent's hero.
+- Fai always starts with the Phoenix Flame and Dash with the Hyper Driver; both are a "may".
+- Copies of the same trigger go on the stack together. Triggers whose order can't matter are not asked about: equipment wearing out, Might, Agility, Vigor and similar tokens.
+- A coin flip decides who goes first; the winner is not asked. `newGame({ first })` sets it.
+Open reading of a card:
+- Blaze counts a spell's first printed damage number for X, so Emeritus Scolding (red) needs 4, also on the opponent's turn. No official ruling found.
+Cannot come up with these decks:
+- Allies and other heroes' mechanics (combo, phantasm, stealth...) are not built yet.
+Deck lists, not rules:
 - Classic Battles copies per card are inferred (2 singles + 19 x 2 = 40). In the Silver Age decks, the 40 cards chosen from each 55-card box are our pick.
-- Blaze, Dash and Fai (`cards/silver2.js`): "any target" and "target hero" always mean the opposing hero. Blaze picks the spell while paying, so X is that spell's printed damage.
-- The smart bot wins 61 of 100 test games with Dash (36 of 100 before its hand was valued higher, see `HAND` in `bot.js`). Its weak matchups are Briar (1 of 10), Dorinthea (2 of 10) and Bravo (3 of 10).
 
 ## More checks
 - `node test/smartcheck.mjs deckA deckB [games]`: smart bots against each other, and it prints errors that the look-ahead would otherwise hide.

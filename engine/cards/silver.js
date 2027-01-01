@@ -109,7 +109,7 @@ def('disable', crush((g, me) => { const a = g.P(opp(me.p)).ars; if (a.length) g.
 def('flatten_the_field', crush((g, me) => { const i = g.controls(opp(me.p), 'seismic_surge'); if (i !== undefined) g.destroy(i); }));
 def('pummel', { ok: (g, me, p, l) => { const c = g.c(l.A.i); return l.A.w ? c.has('Club') || c.has('Hammer') : c.cost >= 2; },
   play(g, me) { const a = active(g); g.buffA(a, v(g.c(me.i), 4, 3, 2)); if (!a.w) a.g.push({ on: 'hit', c: 'pummel', f: 'hit' }); }, hit(g, me) { this.dq(g, me, opp(me.p)); }, ...chooseDiscard });
-def('staunch_response', { declare(g, me, L) { if (g.canPay(me.p, g.cost(me.p, me.i) + 4)) g.yesno(me, 'Pay 4 more for +3 defense?', 'more', { lid: L.id }); }, more(g, me, [a], d) { if (a === 'yes') g.layer(d.lid).x.extra = 4; }, play(g, me, L) { if (L.x.extra) L.x.def = 3; } });
+def('staunch_response', { declare(g, me, L) { if (g.canPay(me.p, g.cost(me.p, me.i) + 4)) g.yesno(me, 'Pay 4 more for +3 defense?', 'more', { lid: L.id }, me.p, null, 1); }, more(g, me, [a], d) { if (a === 'yes') g.layer(d.lid).x.extra = 4; }, play(g, me, L) { if (L.x.extra) L.x.def = 3; } });
 def('crash_and_bash', { onDefend(g, me) { const c = g.P(me.p).hand.filter((i) => g.c(i).keywords.includes('Crush')); if (c.length) g.ask(me, { prompt: 'Reveal a card with crush to create a Seismic Surge?', opts: c, min: 0, max: 1, force: 1 }, 'rev'); }, rev(g, me, [i]) { if (i === undefined) return; g.reveal(me.p, i, 'hand'); g.create(me.p, 'seismic_surge'); } });
 const clashFor = (tok) => ({ onDefend(g, me) { g.clash(me, 'won'); }, won(g, me, [w]) { if (w !== null) g.create(w, tok); } });
 def(['clash_of_vigor', 'test_of_vigor'], clashFor('vigor'));
@@ -172,21 +172,30 @@ def('raydn_duskbane', { abil: [{ type: 'action', attack: 1, cost: 0 }], pow: (g,
 def('halo_of_illumination', { abil: [{ type: 'instant', cost: 1, destroy: 1, keep: 1, label: 'destroy: put a hand card into your soul, draw if it is Light', fn(g, me) { g.ask(me, { p: me.o, prompt: 'Put which card into your soul?', opts: g.P(me.o).hand.slice() }, 'soul'); } }], soul(g, me, [i]) { if (i === undefined) return; const light = g.c(i).has('Light'); g.toSoul(i); if (light) g.draw(me.o); } });
 def('radiant_touch', { abil: [{ type: 'instant', label: 'banish this and a soul card: prevent the next 2 damage', ok: (g, me, p) => g.P(p).soul.length > 0, payAdd(g, me) { g.ask(me, { prompt: 'Banish which card from your soul?', opts: g.P(me.p).soul.slice() }, 'pay'); }, fn(g, me) { g.fx({ k: 'shield', p: me.o, n: 2, src: me.c, label: 'Prevent the next 2 damage' }); } }], pay(g, me, [i]) { g.banish(i); g.banish(me.i); } });
 /** "As an additional cost you may charge your soul." onCharge(g, me, layer, card) */
-const charge = (x = {}, onCharge = null, max = 1) => ({ payAdd(g, me, _, d) { const h = g.P(me.p).hand; if (h.length) g.ask(me, { prompt: max > 1 ? 'Charge any number of cards to your soul?' : 'Charge a card to your soul?', opts: h.slice(), min: 0, max, force: 1 }, 'charge', d); }, charge(g, me, picks, d) { for (const i of picks) { const c = g.c(i); g.charge(me.p, i); if (onCharge) onCharge(g, me, g.layer(d.lid), c); } }, ...x });
+const charge = (x = {}, onCharge = null, many = false) => ({
+  declare(g, me, L, n) { g.reserveQ(me, L, n, 'Charge a card to your soul?'); },
+  reserved(g, me, [i], d) { if (i === undefined) return; const L = g.layer(d.lid); (L.x.res ||= []).push(i); if (many) g.reserveQ(me, L, d.n, 'Charge another card to your soul?'); },
+  payAdd(g, me, _, d) { const L = g.layer(d.lid); for (const i of L.x.res || []) { const c = g.c(i); g.charge(me.p, i); if (onCharge) onCharge(g, me, L, c); } }, ...x });
 const yellowBonus = (g, me, L, c) => { if (c.pitch === 2) L.A.yel = 1; };
 def('beaming_bravado', charge({ pow: (g, me, a) => (a.yel ? 1 : 0) }, yellowBonus));
 def('bolt_of_courage', charge({ onHit(g, me) { if (charged(g, me.p)) g.draw(me.p); } }));
 def('engulfing_light', charge({ onHit(g, me) { if (charged(g, me.p) && me.z === 'chain') g.toSoul(me.i); } }));
 def('light_the_way', charge({ onHit(g, me, d) { const a = A(g, d); if (a && a.yel) g.giveGA(a); } }, yellowBonus));
 def('take_flight', charge({ ga: (g, me, a) => charged(g, a.p) }));
-def('v_of_the_vanguard', charge({}, (g, me, L, c) => { if (c.has('Light')) g.fx({ k: 'all', p: me.p, m: 'any', pow: 1, until: 'chain', src: me.c, label: 'Attacks this combat chain' }); }, 99));
+def('v_of_the_vanguard', charge({}, (g, me, L, c) => { if (c.has('Light')) g.fx({ k: 'all', p: me.p, m: 'any', pow: 1, until: 'chain', src: me.c, label: 'Attacks this combat chain' }); }, true));
 def('duty_bound_blitz', { ok: (g, me, p) => !!g.P(p).t.yellowSoul });
 def('illuminate', { onHit(g, me) { if (me.z === 'chain') g.toSoul(me.i); } });
 def('valiant_thrust', { pow: (g, me, a) => (charged(g, a.p) ? 3 : 0) });
 def('courageous_steelhand', { play(g, me) { if (charged(g, me.p)) g.buffA(active(g), v(g.c(me.i), 3, 2, 1)); } });
 const dullSwords = { dullQ(g, me, f) { g.trig(me, 'dull', { w: f.w }, f.p); }, dull(g, me, d) { for (const i of d.w) { const n = g.n(i, 'power'); if (n > 0) g.counter(i, 'power', -n); } } };
-def('edict_of_steel', { ...dullSwords, ok: (g, me, p) => g.P(p).wpn.some((i) => g.c(i).has('Sword')), play(g, me) { const w = g.P(me.p).wpn.find((i) => g.c(i).has('Sword')); if (w === undefined) return; g.counter(w, 'power', 1); g.fx({ k: 'on', ev: 'endPhase', c: 'edict_of_steel', f: 'dullQ', i: me.i, p: me.p, w: [w] }); if (g.n(w, 'power') >= 1) g.create(me.p, 'flurry'); } });
-def('glisten', { ...dullSwords, ok: (g, me, p) => g.P(p).wpn.length > 0, play(g, me) { const w = g.P(me.p).wpn; if (!w.length) return; g.counter(w[0], 'power', v(g.c(me.i), 4, 3, 2)); g.fx({ k: 'on', ev: 'endPhase', c: 'glisten', f: 'dullQ', i: me.i, p: me.p, w: w.slice() }); } });
+const cleanUp = (g, me, c) => g.fx({ k: 'on', ev: 'endPhase', c, f: 'dullQ', i: me.i, p: me.p, w: g.P(me.p).wpn.slice() });
+def('edict_of_steel', { ...dullSwords, ok: (g, me, p) => g.P(p).wpn.some((i) => g.c(i).has('Sword')),
+  play(g, me) { g.ask(me, { kind: 'target', prompt: 'Sharpen which sword?', opts: g.P(me.p).wpn.filter((i) => g.c(i).has('Sword')) }, 'sharpen'); },
+  sharpen(g, me, [w]) { if (w === undefined) return; g.counter(w, 'power', 1); cleanUp(g, me, 'edict_of_steel'); if (g.n(w, 'power') >= 1) g.create(me.p, 'flurry'); } });
+def('glisten', { ...dullSwords, ok: (g, me, p) => g.P(p).wpn.length > 0,
+  play(g, me) { const n = v(g.c(me.i), 4, 3, 2), w = g.P(me.p).wpn; if (!w.length) return; cleanUp(g, me, 'glisten'); if (w.length === 1) g.counter(w[0], 'power', n); else this.put(g, me, n); },
+  put(g, me, n) { if (n) g.ask(me, { prompt: `Put a +1 power counter on which weapon? ${n} left`, opts: g.P(me.p).wpn.slice(), min: 0, max: 1, force: 1 }, 'one', { n }); }, // one counter at a time
+  one(g, me, [w], d) { if (w === undefined) return; g.counter(w, 'power', 1); this.put(g, me, d.n - 1); } });
 def('toe_the_line', { play(g, me) { g.fx({ k: 'shield', p: me.p, n: 2, once: 1, src: me.c, c: 'toe_the_line', f: 'kept', i: me.i, label: 'Prevent 2 of the next damage' }); }, kept(g, me, f) { g.create(f.p, 'flurry'); } });
 def('banneret_of_salvation', { solflare(g, me) { g.fx({ k: 'on', ev: 'hit', c: 'banneret_of_salvation', f: 'heal', i: me.i, p: me.o, src: me.c, label: 'Gain 1 life the next time you hit' }); }, heal(g, me, f, e) { if (e.A.p !== f.p) return; g.s.fx.splice(g.s.fx.indexOf(f), 1); g.life(f.p, 1); } });
 def('roaring_beam', { play(g, me) { g.create(me.p, 'courage'); if (g.P(me.p).soul.length) return; const p = me.p; g.toHand(me.i); g.ask(me, { p, prompt: 'Charge a card to your soul', opts: g.P(p).hand.slice() }, 'charge', { p }); }, charge(g, me, [i], d) { if (i !== undefined) g.charge(d.p, i); } });
@@ -203,7 +212,10 @@ def('crown_of_dichotomy', { abil: [{ type: 'action', cost: 1, destroy: 1, label:
   one(g, me, [a]) { g.ask(me, { p: me.o, kind: 'target', prompt: 'Which non-attack action card?', opts: crownT(g, me.o, false) }, 'two', { a }); }, two(g, me, [b], { a }) { if (a === undefined || b === undefined) return; g.ask(me, { p: me.o, kind: 'order', prompt: 'Which one do you want to draw first?', opts: [a, b] }, 'ord', { a, b }); }, ord(g, me, [x], { a, b }) { g.toTop(x === a ? b : a); g.toTop(x); } });
 const crownT = (g, p, aa) => g.P(p).gy.filter((i) => g.c(i).has('Runeblade') && (aa ? g.c(i).aa : g.c(i).naa));
 /** Lightning Fusion: may reveal a Lightning card from hand as an additional cost. */
-const fusion = (x) => ({ payAdd(g, me, _, d) { const h = g.P(me.p).hand.filter((i) => g.c(i).has('Lightning')); if (h.length) g.ask(me, { prompt: 'Reveal a Lightning card to fuse?', opts: h, min: 0, max: 1, force: 1 }, 'fuse', d); }, fuse(g, me, [i], d) { if (i === undefined) return; g.reveal(me.p, i, 'hand'); g.layer(d.lid).A.fused = 1; }, ...x });
+const fusion = (x) => ({
+  declare(g, me, L, n) { g.reserveQ(me, L, n, 'Reveal a Lightning card to fuse?', 'reserved', (i) => g.c(i).has('Lightning')); },
+  reserved(g, me, [i], d) { if (i !== undefined) g.layer(d.lid).x.res = [i]; },
+  payAdd(g, me, _, d) { const L = g.layer(d.lid); if (!L.x.res) return; g.reveal(me.p, L.x.res[0], 'hand'); L.A.fused = 1; }, ...x });
 def('arcanic_shockwave', fusion({ onAttack(g, me, d) { if (A(g, d)?.fused) arcane(g, me, 1); } }));
 def('entwine_lightning', fusion({ ga: (g, me, a) => !!a.fused }));
 def('lightning_surge', { ga: (g, me, a) => a.from === 'arsenal' });

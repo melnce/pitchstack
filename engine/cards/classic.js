@@ -106,8 +106,9 @@ def('out_for_blood', { ok: weaponOk, play(g, me) { g.buffA(active(g), v(g.c(me.i
 def('sigil_of_solace', { play(g, me) { g.life(me.p, v(g.c(me.i), 3, 2, 1)); } });
 def('flock_of_the_feather_walkers', {
   reserve: (g, i) => { const c = g.c(i).cost; return c !== null && c <= 1; },
-  payAdd(g, me) { const r = g.P(me.p).hand.filter((i) => { const c = g.c(i).cost; return c !== null && c <= 1; }); g.ask(me, { prompt: 'Reveal a card with cost 1 or less', opts: r }, 'rev'); },
-  rev(g, me, [i]) { g.reveal(me.p, i, 'hand'); },
+  declare(g, me, L, n) { g.reserveQ(me, L, n, 'Reveal a card with cost 1 or less', 'reserved', (i) => this.reserve(g, i), 1); },
+  reserved(g, me, [i], d) { g.layer(d.lid).x.res = [i]; },
+  payAdd(g, me, _, d) { g.reveal(me.p, g.layer(d.lid).x.res[0], 'hand'); },
   onAttack(g, me) { g.create(me.p, 'quicken'); },
 });
 def('quicken', { on: { playAttack(g, me, e) { if (e.p === me.p) g.trig(me, 'go', { n: e.A.n }); } }, go(g, me, d) { if (me.z !== 'arena') return; g.destroy(me.i); g.giveGA(A(g, d)); } });

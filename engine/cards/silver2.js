@@ -79,18 +79,27 @@ def('dragon_power', { onAttack(g, me, d) { const a = A(g, d); if (a && a.drac) g
 /** Script for a card that deals arcane damage. arc(c) = printed amount. then(g, me, dealt, lid) runs after the damage. */
 const zap = (r, y, b, then = null, x = {}) => ({
   arc: (c) => v(c, r, y, b),
-  play(g, me, L) { const n = v(g.c(me.i), r, y, b) + (x.more ? x.more(g, me) : 0) + (L.x.arc || 0); g.damage(me, opp(L.p), n, 'arcane', then ? 'dealt' : null, { lid: L.id }, null, L.p); },
+  play(g, me, L) { const n = v(g.c(me.i), r, y, b) + (x.more ? x.more(g, me) : 0) + (L.x.arc || 0); g.damage(me, L.x.tgt ?? opp(L.p), n, 'arcane', then ? 'dealt' : null, { lid: L.id }, null, L.p); },
   ...(then ? { dealt(g, me, [n], d) { then(g, me, n, g.layer(d.lid)); } } : {}), ...x.also,
 });
+/** "Target hero" or "any target" on spells that reward the damage itself: hitting yourself can make sense, so ask while announcing [5.1.4]. */
+const aimed = {
+  declare(g, me, L) { g.ask(me, { kind: 'target', prompt: 'Which hero takes the damage?', opts: [g.P(opp(me.p)).hero, g.P(me.p).hero], undo: 1 }, 'aim', { lid: L.id }); },
+  aim(g, me, [h], d) { g.layer(d.lid).x.tgt = g.o(h).o; },
+};
 const ampDiscard = { handAbil: 1, abil: [{ type: 'instant', label: 'discard: your next arcane damage is 1 higher', payAdd(g, me) { g.discard(me.p, me.i); }, fn(g, me) { g.fx({ k: 'amp', p: me.o, n: 1, src: me.c, label: 'Next arcane damage +1' }); } }] };
 const nextArc = (g, me, n, p = me.p) => g.fx({ k: 'nextArc', p, n, src: me.c, label: `Next arcane damage card +${n}` });
 const boltOf = (g, p, x) => g.P(p).hand.filter((i) => { const c = g.c(i), S = scr(c.id); return c.naa && c.has('Wizard') && S.arc && S.arc(c) <= x; });
+const xOf = (g, p, e) => [...new Set(boltOf(g, p, e).map((i) => scr(g.o(i).c).arc(g.c(i))))].sort((a, b) => b - a);
 def('blaze_firemind', {
   on: { opt(g, me, e) { if (e.p === me.p) g.trig(me, 'charge', { k: e.n }); } },
   charge(g, me, d) { g.counter(me.i, 'energy', d.k); },
   abil: [{ type: 'instant', once: 1, label: 'spend energy to play a Wizard spell at instant speed', ok: (g, me, p) => boltOf(g, p, g.n(me.i, 'energy')).length > 0,
-    payAdd(g, me) { g.ask(me, { prompt: 'Banish which spell? You may play it this turn as an instant. It costs energy equal to its damage.', opts: boltOf(g, me.p, g.n(me.i, 'energy')) }, 'out'); } }],
-  out(g, me, [i]) { const c = g.c(i); g.counter(me.i, 'energy', -scr(c.id).arc(c)); g.banish(i); const o = g.o(i); o.pl = g.s.turn; o.inst = 1; },
+    declare(g, me, L) { const X = xOf(g, me.p, g.n(me.i, 'energy')); g.ask(me, { prompt: 'Spend how much energy? You may then banish a spell with that much damage and play it this turn as an instant.', opts: X.map((x) => 'x' + x), labels: Object.fromEntries(X.map((x) => ['x' + x, `${x} energy`])), undo: 1 }, 'setX', { lid: L.id }); },
+    payAdd(g, me, L) { g.counter(me.i, 'energy', -L.x.X); },
+    fn(g, me, L) { const X = L.x.X; g.ask(me, { prompt: 'Banish which spell? You may play it this turn as an instant.', opts: boltOf(g, me.p, X).filter((i) => scr(g.o(i).c).arc(g.c(i)) === X) }, 'out'); } }],
+  setX(g, me, [x], d) { g.layer(d.lid).x.X = +x.slice(1); },
+  out(g, me, [i]) { if (i === undefined) return; g.banish(i); const o = g.o(i); o.pl = g.s.turn; o.inst = 1; },
 });
 def('crucible_of_aetherweave', { abil: [{ type: 'instant', once: 1, cost: 1, label: 'next arcane damage card deals 1 more', fn(g, me) { nextArc(g, me, 1); } }] });
 def('spellfire_cloak', { abil: [{ type: 'instant', destroy: 1, label: 'destroy to gain 1 resource', ok: (g, me, p) => !g.isTurn(p), fn(g, me) { g.gainRes(me.o, 1); } }] });
@@ -99,10 +108,10 @@ def('aether_spindle', zap(4, 3, 2, (g, me, n) => { if (n > 0) g.opt(me, n); }));
 def('cindering_foresight', { asInstant: (g, me, p) => !g.isTurn(p), play(g, me) { nextArc(g, me, 1); g.opt(me, v(g.c(me.i), 3, 2, 1)); } });
 def('emeritus_scolding', zap(4, 3, 2, null, { more: (g, me) => (g.isTurn(me.p) ? 0 : 2) }));
 def('snapback', zap(3, 2, 1, null, { also: { asInstant: (g, me, p) => (g.P(p).t.wiz || 0) >= 1 } }));
-def('turn_to_mindfire', zap(5, 4, 3, (g, me, n) => { if (n > 0 && !g.o(g.P(me.p).hero).tap) g.yesno(me, 'Tap your hero to create a Ponder token?', 'ponder'); }, { also: { ponder(g, me, [a]) { if (a === 'yes') { g.tap(g.P(me.p).hero); g.create(me.p, 'ponder'); } } } }));
+def('turn_to_mindfire', zap(5, 4, 3, (g, me, n) => { if (n > 0 && !g.o(g.P(me.p).hero).tap) g.yesno(me, 'Tap your hero to create a Ponder token?', 'ponder'); }, { also: { ponder(g, me, [a]) { if (a === 'yes') { g.tap(g.P(me.p).hero); g.create(me.p, 'ponder'); } }, ...aimed } }));
 def('voltic_bolt', zap(5, 4, 3));
-def('aether_quickening', zap(4, 3, 2, (g, me, n, L) => { if (n > v(g.c(me.i), 4, 3, 2)) L.x.ga = 1; }));
+def('aether_quickening', zap(4, 3, 2, (g, me, n, L) => { if (n > v(g.c(me.i), 4, 3, 2)) L.x.ga = 1; }, { also: aimed }));
 def('arcane_twining', zap(3, 2, 1, null, { also: ampDiscard }));
 def('photon_splicing', zap(4, 3, 2, null, { also: ampDiscard }));
-def('open_the_flood_gates', zap(3, 2, 1, (g, me, n) => { if (n > v(g.c(me.i), 3, 2, 1)) g.draw(me.p, 2); }));
+def('open_the_flood_gates', zap(3, 2, 1, (g, me, n) => { if (n > v(g.c(me.i), 3, 2, 1)) g.draw(me.p, 2); }, { also: aimed }));
 def('ponder', { on: { endPhase: onEndPhase('think') }, think(g, me) { if (me.z !== 'arena') return; const p = me.p; g.destroy(me.i); g.draw(p); } });

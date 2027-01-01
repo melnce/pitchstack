@@ -46,7 +46,7 @@ test('Boom Grenade: crank for an action point, then 4 damage on a hit; an uncran
 });
 test('Out Pace cannot be blocked with equipment; Under Loop goes under the deck', () => {
   const t = mk('dash', 'dorinthea', { hands: [['out_pace_red', 'under_loop_red', B, B], [B]], tops: [['throttle_red'], null] });
-  t.play('out_pace').pitch(B).pick('yes'); t.until(() => t.d.kind === 'defend'); ok(t.d.actions.every((a) => a.iid == null || t.s.o[a.iid].z === 'hand')); t.block(); res(t);
+  t.play('out_pace').pick('yes').pitch(B); t.until(() => t.d.kind === 'defend'); ok(t.d.actions.every((a) => a.iid == null || t.s.o[a.iid].z === 'hand')); t.block(); res(t);
   swing(t, 'under_loop', 'no'); eq(t.any(0, 'under_loop').z, 'deck'); eq(t.s.o[t.P[0].deck[0]].c, 'under_loop_red');
 });
 

@@ -89,3 +89,47 @@ test('Ponder before Inertia loses the drawn card, Inertia first keeps it', () =>
     if (t.s.st === 'endArsenal') eq(t.P[0].hand.length, hand); else eq(hand, 0); eq(t.P[0].arena.some((i) => ['inertia', 'ponder'].includes(t.s.o[i].c)), false);
   }
 });
+
+// Optional extra costs are chosen before the resources are paid, and carried out after [5.1.3b, 5.1.7, 5.1.9]
+test('Charge: chosen before pitching, the chosen card cannot be pitched, and it moves only after payment', () => {
+  const t = mk('boltyn', 'kayo', { hands: [['v_of_the_vanguard_yellow', 'illuminate_red', 'banneret_of_salvation_yellow', B, B], []] });
+  t.play('v_of_the_vanguard'); eq(t.d.prompt, 'Charge a card to your soul?'); ok(t.d.cancelable); t.pick('illuminate');
+  eq(t.d.prompt, 'Charge another card to your soul?'); ok(!t.has('pick', 'illuminate')); eq(t.P[0].soul.length, 0); t.pick('banneret_of_salvation'); t.done();
+  eq(t.d.kind, 'pitch'); ok(!t.has('pick', 'illuminate') && !t.has('pick', 'banneret_of_salvation')); eq(t.P[0].soul.length, 0);
+  t.pitch(B); eq(t.P[0].soul.length, 2); eq(t.P[0].hand.length, 1); t.until((s) => s.st === 'defend' || s.pend?.kind === 'defend'); eq(t.power(), 5);
+});
+test('Charge: a card is not offered when the rest of the hand could not pay', () => {
+  const t = mk('boltyn', 'kayo', { hands: [['v_of_the_vanguard_yellow', 'illuminate_red', B], []] });
+  t.play('v_of_the_vanguard').pick('illuminate'); ok(t.d.kind !== 'choose'); eq(t.P[0].soul.length, 1); eq(t.P[0].pitch.length, 1); eq(t.P[0].hand.length, 0);
+  const u = mk('boltyn', 'kayo', { hands: [['v_of_the_vanguard_yellow', 'illuminate_red'], []] });
+  u.play('v_of_the_vanguard'); ok(u.d.kind !== 'choose'); eq(u.P[0].soul.length, 0); eq(u.P[0].pitch.length, 1);
+});
+test('Boost: decided before pitching, the deck card is banished only after payment', () => {
+  const t = mk('dash', 'kayo', { hands: [['out_pace_red', B, B], []], tops: [['throttle_red'], null] });
+  t.play('out_pace'); ok(/^Boost/.test(t.d.prompt)); ok(t.d.cancelable); t.pick('yes'); eq(t.d.kind, 'pitch'); eq(t.P[0].ban.length, 0); t.pitch(B); eq(t.P[0].ban.length, 1);
+});
+test('Fusion: the revealed card is chosen first, cannot be pitched and stays in hand', () => {
+  const t = mk('briar', 'kayo', { hands: [['arcanic_shockwave_red', 'fry_red', B, B], []] }); t.s.fx.push({ k: 'tax', p: 0, n: 2, on: -1 }); t.refresh(); // actions cost 2 more
+  t.play('arcanic_shockwave'); ok(/fuse/.test(t.d.prompt)); t.pick('fry_red'); eq(t.d.kind, 'pitch'); ok(!t.has('pick', 'fry_red')); eq(t.n('reveal'), 0); t.pitch(B); eq(t.n('reveal'), 1); ok(t.find(0, 'fry_red', ['hand']));
+});
+test('Glisten: each counter goes to the weapon you choose, and you may stop early', () => {
+  const t = mk('boltyn', 'briar', { hands: [['glisten_red', B], []] }), P = t.P[0], w = P.wpn[0], x = P.deck.shift();
+  t.s.o[x] = { ...t.s.o[w], i: x, c: 'star_fall' }; P.wpn.push(x); t.refresh(); t.play('glisten').pitch(B); to(t, 'choose');
+  t.pick('star_fall').pick('raydn_duskbane').pick('star_fall').done(); const g = () => new G(t.s); eq(g().n(x, 'power'), 2); eq(g().n(w, 'power'), 1); ok(t.d.kind !== 'choose');
+  t.endTurn(); eq(g().n(x, 'power'), 0); eq(g().n(w, 'power'), 0);
+});
+test('Flock of the Feather Walkers: the revealed card is chosen before paying and cannot be pitched', () => {
+  const t = new T({ tp: 1, hands: [[], ['flock_of_the_feather_walkers_red', B, 'sigil_of_solace_blue', 'thrust_red']] });
+  t.play('flock_of_the_feather_walkers'); eq(t.d.prompt, 'Reveal a card with cost 1 or less'); ok(t.d.cancelable); ok(!t.has('done')); t.pick('sigil_of_solace'); eq(t.d.kind, 'pitch'); ok(!t.has('pick', 'sigil_of_solace')); eq(t.n('reveal'), 0); t.pitch(B); eq(t.n('reveal'), 1);
+});
+test('Blaze: X is paid first, the opponent can respond, then a spell with exactly that damage is banished', () => {
+  const t = mk('blaze', 'bravo', { hands: [['voltic_bolt_red', 'snapback_red', 'emeritus_scolding_red', B], [B, 'sigil_of_solace_blue']] }); t.s.o[t.P[0].hero].n = { energy: 5 }; t.refresh();
+  t.act_('blaze_firemind'); assert.deepEqual(t.d.actions.map((a) => a.label), ['5 energy', '4 energy', '3 energy']); t.pick('x3');
+  eq(t.s.o[t.P[0].hero].n.energy, 2); eq(t.P[0].ban.length, 0); to(t, 'priority', 1); eq(t.P[0].ban.length, 0); ok(t.has('play', 'sigil_of_solace')); t.pass(); main(t);
+  eq(t.P[0].ban.length, 1); eq(t.s.o[t.P[0].ban[0]].c, 'snapback_red');
+});
+test('A spell may be aimed at your own hero: Open the Flood Gates draws 2 even against a hero who would prevent it', () => {
+  const t = mk('blaze', 'kayo', { hands: [['open_the_flood_gates_blue', B, B], []] }); t.act_('crucible_of_aetherweave').pitch(B); main(t);
+  t.play('open_the_flood_gates'); eq(t.d.kind, 'target'); eq(t.d.actions.length, 2); eq(t.d.actions[0].iid, t.P[1].hero); ok(t.d.cancelable); t.pick('blaze_firemind'); pitchAll(t); main(t);
+  eq(t.life(0), 18); eq(t.life(1), 20); eq(t.n('draw'), 2);
+});

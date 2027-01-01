@@ -68,12 +68,14 @@ function basic(s, d) {
     }
     case 'priority': return priority(s, d, g, me, foe, l, pass);
     default:
-      if (/^Boost/.test(d.prompt)) return boostWanted(s, me, foe) ? A[0] : A[1];
+      if (/^Boost/.test(d.prompt)) return boostWanted(s, me, foe, s.pend?.d?.n) ? A[0] : A[1];
       if (/^(Crank|Return a Phoenix|Search your deck|Tap your hero)/.test(d.prompt)) return A[0];
+      if (/^Which hero takes the damage/.test(d.prompt)) return A.find((a) => a.iid === foe.hero);
+      if (/^Spend how much energy/.test(d.prompt)) { const can = me.hand.filter((i) => scr(o[i].c).arc && g.canPay(d.player, g.cost(d.player, i), i)).map((i) => 'x' + scr(o[i].c).arc(CARDS[o[i].c])); return A.find((a) => can.includes(a.key)) || A[0]; } // most energy first
       if (/^Banish which spell/.test(d.prompt)) return best(A, (a) => (a.iid == null ? 0 : scr(o[a.iid].c).arc(CARDS[o[a.iid].c])));
       if (d.kind === 'yesno') return rnd() < 0.6 ? A[0] : A[1];
       if (/^Charge/.test(d.prompt) && A.some((a) => a.iid != null)) { // one card is enough to switch everything on; yellow is best
-        if (d.picked.length) return done;
+        if (/^Charge another/.test(d.prompt)) return done;
         if (me.t.charged && done && rnd() < 0.5) return done;
         return best(A.filter((a) => a.iid != null), (a) => (CARDS[o[a.iid].c].pitch === 2 ? 2 : 0) - keepValue(s, a.iid) * 0.5);
       }
@@ -91,11 +93,11 @@ function followUp(s, me, free = 0) {
   return [...me.hand, ...me.ars].some((i) => { const c = CARDS[s.o[i].c]; return c.playable && c.action && hand - (s.o[i].z === 'hand' ? c.pitch || 0 : 0) >= (c.cost || 0); });
 }
 /** Boosting costs a card of the deck, so it has to buy something: another attack, or a waiting bonus. */
-function boostWanted(s, me, foe) {
+function boostWanted(s, me, foe, cost = 0) {
   const p = s.P.indexOf(me);
   if (s.fx.some((f) => f.k === 'nextBoost' && f.p === p)) return true;
   if (me.deck.length <= 6 && foe.life > 8) return false;
-  return me.ap <= 1 && followUp(s, me, 1);
+  return me.ap <= 1 && followUp(s, me, 1 - cost); // the attack itself still has to be paid
 }
 /** Is there a spell Blaze can both unlock with energy and pay for? */
 function blazeCan(s, g, me, p) {

@@ -43,7 +43,7 @@ export const openingEvents = (s) => s.init || [];
 export function legal(s) {
   const q = s.pend;
   if (!q) return { player: null, kind: null, actions: [], picked: [] };
-  const base = { player: q.p, kind: q.kind, prompt: q.prompt, source: q.src ?? null, picked: q.pk ? q.pk.slice() : [], min: q.min ?? 1, max: q.max ?? 1, cancelable: q.kind === 'pitch' };
+  const base = { player: q.p, kind: q.kind, prompt: q.prompt, source: q.src ?? null, picked: q.pk ? q.pk.slice() : [], min: q.min ?? 1, max: q.max ?? 1, cancelable: q.kind === 'pitch' || !!q.undo };
   if (q.kind === 'priority') return { ...base, actions: q.acts };
   if (q.kind === 'pitch') { base.need = q.need; base.have = q.have; }
   const opts = q.kind === 'defend' ? new G(s).defendOptions(q.pk) : q.opts.filter((x) => !q.pk.includes(x));

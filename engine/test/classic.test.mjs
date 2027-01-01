@@ -82,7 +82,7 @@ test('T14 draw then random discard', () => {
 });
 test('T15 flock reveal', () => {
   const t = new T({ tp: D, hands: [[], ['flock_of_the_feather_walkers_red', 'titanium_bauble_blue', 'visit_the_blacksmith_blue']] });
-  t.play('flock_of_the_feather_walkers'); eq(t.d.actions.length, 1); t.pitch('titanium_bauble_blue'); eq(t.n('reveal'), 1); eq(t.P[D].arena.length, 1);
+  t.play('flock_of_the_feather_walkers'); eq(t.n('reveal'), 1); eq(t.P[D].arena.length, 1);
   eq(t.view().chain[0].goAgain, false); t.close(); eq(t.P[D].arena.length, 1);
 });
 test('T16 discard off turn does not intimidate', () => {

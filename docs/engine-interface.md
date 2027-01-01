@@ -122,3 +122,13 @@ New event names may appear; ignore unknown ones.
   - kind `order`, prompt `Several of your effects happen now. Pick the one that happens first.`
   - Actions look like `{id:'pick:t0', key:'t0', iid:null, card:<iid of the card the effect comes from>, label:'Runechant x2'}`. `iid` is null because these are effects, not cards: show the card from `card`, with `label` as its caption.
   - The player picks all but the last one, one at a time (`min` = `max` = number of effects minus 1). `picked` holds the keys chosen so far.
+- 2027-01-01, 14:45 UTC: optional extra costs are chosen before paying. No new kinds or fields.
+  - Order for charge (Boltyn), fusion (Briar) and boost (Dash) is now: play, extra-cost prompt, pitch prompts, then the cost happens (`soul`, `reveal`, `boost` events). Before, the prompt came after pitching.
+  - These prompts now have `cancelable: true`, like pitch prompts, because nothing has been paid yet. So has Staunch Response's yes/no.
+  - A card chosen this way stays in hand until the payment is done, but is not among the pitch options. Only cards that leave enough to pay are offered.
+  - V of the Vanguard asks one card at a time: `Charge a card to your soul?`, then `Charge another card to your soul?` until the player picks `done`. The old prompt `Charge any number of cards to your soul?` is gone.
+- 2027-01-01, 14:50 UTC: last round of rules shortcuts. No new kinds or fields, but new prompts:
+  - Kind `target`, `Which hero takes the damage?`: after playing Aether Quickening, Turn to Mindfire or Open the Flood Gates, before pitching. Options have the `iid` of a hero, the opponent first. `cancelable`.
+  - Kind `choose`, `Spend how much energy? ...`: Blaze's ability. Keys `x5`, `x4`..., `iid` null, label `5 energy`. `cancelable`. The energy is spent at once; the ability then waits on the stack, so the opponent can respond. `Banish which spell? ...` only comes when it resolves, and only if several spells fit.
+  - Flock of the Feather Walkers asks which card to reveal before the pitch prompts (`cancelable`).
+  - Glisten with two or more weapons: kind `choose`, `Put a +1 power counter on which weapon? N left`, one counter at a time, `done` to stop. All current decks have one weapon, so it doesn't show yet.
