@@ -91,7 +91,8 @@ export class Table{
   const L=v.chain,now=L.at(-1)?.open!==false?L.at(-1):null,past=L.filter(k=>k!==now),pw=z.past.h*AR,ps=Math.min(pw*1.42,(z.past.to-z.past.x-pw)/Math.max(1,past.length-1));
   past.forEach((k,i)=>{const x=z.past.x+pw/2+i*ps;k.defenders.forEach((c,j)=>P.has(c.id)&&!z.tall||put(c,x+pw*.2*(j+1),z.past.y-5*(j+1),z.past.h*.92,{z:29+i*6-j,cls:'past'}));put(k.attack,x,z.past.y+3,z.past.h,{cls:'past',z:30+i*6,badge:z.tall?(k.hit?'−'+parseInt(k.result||0):'0'):k.result,hit:k.hit})});z.links=past.map((k,i)=>z.past.x+pw/2+i*ps);
   if(now){const d=now.defenders,w=z.dfd.h*AR,st=Math.min(w*.62,(z.dfd.to-z.dfd.x-w/2)/Math.max(1,d.length-1));put(now.attack,z.att.x,z.att.y,z.att.h,{z:100,cls:'attacking'});d.forEach((c,j)=>put(c,z.dfd.x+j*st,z.dfd.y+(j%2?5:0),z.dfd.h,{z:90-j,cls:'guarding'}))}
-  const S=v.stack.length;v.stack.forEach((c,i)=>put(c,now?z.dfd.x+i*26:z.c-(z.tall?0:60)+(i-(S-1)/2)*44,z.att.y-(now?4:0),z.att.h*(now?.94:1),{z:150+i,cls:'stacked'}));
+  const S=v.stack.length,wide=v.decision?.mode=='pick'?z.att.h*AR+8:0,sg=now?wide?Math.max(26,Math.min(wide,(z.dfd.to-z.dfd.x-z.att.h*AR/2)/Math.max(1,S-1))):26:wide?Math.min(wide,(z.T-20-z.att.h*AR-(z.tall?0:190))/Math.max(1,S-1)):44; // spread the waiting cards when one of them may have to be chosen
+  v.stack.forEach((c,i)=>put(c,now?z.dfd.x+i*sg:z.c-(z.tall?0:60)+(i-(S-1)/2)*sg,z.att.y-(now?4:0),z.att.h*(now?.94:1),{z:150+i,cls:'stacked'}));
   this.z=z;this.P=P;return z}
  render(v,still){const old=this.v,z=(this.v=v,this.place(v));
   if(!still)this.sel=new Set(v.decision?.selected||[]);
@@ -154,7 +155,7 @@ export class Table{
   for(const[k,s]of[['O',v.opp],['M',v.me]]){const q=z[k].p,me=k=='M',turn=v.turn==(me?'me':'opp'),mat=this.mats[k];
    box(mat,0,z[k].y,z.T,z[k].h);mat.className='mat'+(turn?' active':'');const art=`url("mat-${s.hero.land}.webp")`;if(mat.dataset.l!==art){mat.dataset.l=art;mat.style.setProperty('--art',art)}
    // the zones printed on the mat
-   const slot=(x,y,h,t)=>this.at($('div','slot',t),x-h*AR/2,y-h/2,h*AR,h);
+   const slot=(x,y,h,t)=>this.at($('div','slot',t),x-h*AR/2,y-h/2,h*AR,h).style.fontSize=Math.max(9,Math.min(12,h*AR/5.6)*u)+'px';
    SLOTS.forEach((n,i)=>{const p=q.eq(i);if(!s.equipment[n])slot(p.x,p.y,p.h,['Head','Chest','Arms','Legs'][i])});
    slot(...q.weapon,'Weapon');slot(...q.arsenal,'Arsenal');['Graveyard',z.tall?'Banish':'Banished','Pitch'].forEach((t,i)=>{const p=q.pile(i);slot(p.x,p.y,p.h,z.tall&&t=='Graveyard'?'Grave':t)});
    const dk=q.pile(3);if(s.deck){const d=this.at($('div','deck'),dk.x-dk.h*AR/2,dk.y-dk.h/2,dk.h*AR,dk.h);d.style.setProperty('--n',Math.min(6,Math.ceil(s.deck/6))+'px')}else slot(dk.x,dk.y,dk.h,'Deck');

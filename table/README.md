@@ -6,7 +6,6 @@
 - `cards/<card id>.webp` card images; `fetch-cards.mjs` downloads missing ones, then `sharpen-cards.py` must run on them: the official files are only 546 px wide with a black margin, the table expects cropped 990x1422. `mat-<place>.webp`: official world art of Rathe, darkened; `land()` in game.js picks a hero's place.
 - Sharpness: `pic()` in table.js scales each picture once to its exact size in screen pixels on a canvas, and positions snap to whole screen pixels. Don't go back to plain `<img>` scaling; it looked soft.
 - Fullscreen: `.fs` buttons and the F key; hidden where the browser refuses it. `app.webmanifest` opens it fullscreen from a home screen.
-- Known flaw: on a 1180x820 window the word Graveyard on the top mat is a little too wide for its slot.
 - Bot pace: the `beat(...)` and `wait(...)` numbers in game.js.
 - To run locally: `node fetch-cards.mjs` once, then `sharpen-cards.py` if you want the sharp cropped cards, then serve the repository root over http and open `/table/index.html`.
 - The first design (two fighters, painted homelands) is in the first commit of this repository.

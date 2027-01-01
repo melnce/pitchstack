@@ -35,9 +35,10 @@ function steps(v){const on=v.phase=='start'?'Start':v.phase=='end'?'End':{layer:
  return['Attack','Block','Reactions','Damage'].map(name=>({name,on:name==on,fight:true}))}
 function decide(t,d){const on=new Set,all=[t.me,t.opp];for(const p of all)for(const c of[...p.hand,...p.arsenal,...p.pitch,...p.weapons,...p.extra,...Object.values(p.equipment)])c&&on.add(c.id);
  for(const l of t.chain)if(l.open){on.add(l.attack.id);l.defenders.forEach(c=>on.add(c.id))}t.stack.forEach(c=>on.add(c.id));
+ if(d.kind=='target')on.add(t.me.hero.id).add(t.opp.hero.id);
  const picks=d.actions.filter(a=>a.type=='pick'),end=d.actions.find(a=>a.type=='pass'||a.type=='done');
  const multi=picks.length>0&&!!end&&['defend','arsenal','choose'].includes(d.kind)&&picks.every(a=>a.iid!=null&&on.has(String(a.iid)));
- t.actions=d.actions.filter(a=>a!==end).map(a=>{const vis=a.iid!=null&&on.has(String(a.iid));const c=a.iid!=null&&!vis&&String(a.iid)!=t.me.hero.id?cardOf(a.iid):null;return{id:a.id,label:a.label,card:vis?String(a.iid):null,thumb:c?`cards/${c}.webp`:null}});
+ t.actions=d.actions.filter(a=>a!==end).map(a=>{const vis=a.iid!=null&&on.has(String(a.iid));const c=a.iid==null&&a.card!=null?cardOf(a.card)||s.o[a.card]?.c:a.iid!=null&&!vis&&String(a.iid)!=t.me.hero.id?cardOf(a.iid):null;return{id:a.id,label:a.label,card:vis?String(a.iid):null,thumb:c?`cards/${c}.webp`:null}});
  const D=t.decision={prompt:d.prompt,hint:'',multi,min:d.min||0,max:d.max??99,selected:(d.picked||[]).map(String)},L=t.chain.at(-1),foe=t.opp.hero.name.split(/[ ,]/)[0];
  if(!multi&&end)t.primary={id:end.id,label:end.type=='done'?(end.label||'Done'):end.label||'Pass'};
  const plays=t.actions.length;
@@ -50,6 +51,7 @@ function decide(t,d){const on=new Set,all=[t.me,t.opp];for(const p of all)for(co
   else if(react||t.stack.length){D.prompt='Respond?';D.hint=plays?'Glowing cards can be used before this happens.':'Nothing to play here.'}
   else if(t.turn=='me'){D.prompt=t.me.ap?'Your turn':'No action points left';D.hint=!plays?'Nothing more to play. End your turn.':t.me.ap?'Play a glowing card or attack with your weapon. Cards you keep can block later.':'You can still use anything that glows, or end your turn.'}}
  else if(d.kind=='order'&&/pitched/.test(d.prompt)){D.prompt='Put your pitched cards under your deck';D.hint='The first one you click is the first you’ll draw again.'}
+ else if(d.kind=='order'&&/your effects/.test(d.prompt)){D.prompt=d.picked?.length?'Which effect happens next?':'Which effect happens first?';D.hint='Several of your effects trigger together. Pick them in the order you want.'}
  else{D.selectLabel=d.kind=='arsenal'?'Store':'Chosen';if(multi){D.none='No thanks';D.confirm='Confirm'}}
  D.mode={defend:'block',pitch:'pitch',arsenal:'store',priority:'play'}[d.kind]||'pick';
  if(d.cancelable&&undo)t.actions.push({id:'cancel',label:'Take it back',card:null});
@@ -98,6 +100,7 @@ async function beats(a,b,ev,my){const t=structuredClone(a);t.actions=[];t.decisi
 const who=p=>p==ME?'You':'They',nm=id=>info(id).name?`[[${id}|${info(id).name}]]`:'a card';
 function note(ev){for(const e of ev){const w=who(e.player),t={turnStart:()=>`#Turn ${e.turn}: ${e.player==ME?'yours':'theirs'}`,play:()=>`${w} played ${nm(e.id)}${e.from=='arsenal'?' from arsenal':''}.`,activate:()=>`${w} used ${nm(e.id)}.`,pitch:()=>`${w} pitched ${nm(e.id)} for ${e.value}.`,
   defend:()=>e.ids?.length?`${w} blocked with ${e.ids.map(nm).join(', ')}.`:`${w} didn’t block.`,defenseReaction:()=>`${w} reacted with ${nm(e.id)}.`,damage:()=>`${w} took ${e.amount} damage.`,discard:()=>`${w} discarded ${nm(e.id)}${e.random?' at random':''}.`,
+  fizzle:()=>`${nm(e.id)} failed: no more cards from hand may block this attack.`,
   intimidate:()=>`${w} lost a card from hand until end of turn (intimidate).`,destroy:()=>`${nm(e.id)} was destroyed.`,banish:()=>e.faceDown?'':`${w} banished ${nm(e.id)}.`,arsenal:()=>`${w} put a card in arsenal.`,boost:()=>`${w} boosted: ${nm(s.o?.[e.banished]?.c)} was banished${e.goAgain?', so the attack has go again':''}.`,mark:()=>`${e.player==ME?'You are':'They are'} marked.`,create:()=>`${w} created ${nm(e.id)}.`,soul:()=>`${w} put ${nm(e.id)} into the soul.`,prevent:()=>`${w} prevented ${e.amount} damage.`,tap:()=>`${nm(s.o?.[e.iid]?.c)} was tapped.`,look:()=>e.id?`You looked at ${nm(e.id)}.`:'',clash:()=>e.winner==null?'The clash was a tie.':`${who(e.winner)} won the clash.`,roll:()=>`${w} rolled ${e.value}.`,
   draw:()=>e.player==ME&&e.id?`You drew ${nm(e.id)}.`:'',trigger:()=>e.label?`${nm(e.id)}: ${e.label}`:''}[e.e]?.();if(t)log.push(t)}if(log.length>600)log=log.slice(-500)}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(s.over?null:{s,log,decks,level}))}catch{}}
