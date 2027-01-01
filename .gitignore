@@ -1,0 +1,4 @@
+table/cards/
+node_modules/
+.env
+.keys/

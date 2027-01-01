@@ -1,0 +1,177 @@
+// Bots. None of them is trained. They read only what their player may see.
+//   random   any legal action
+//   basic    rules of thumb, instant
+//   smart    tries every action, plays the next turns out with "basic" on guessed hidden cards, picks the best average
+import { CARDS, scr } from './db.js';
+import { G } from './core.js';
+import { legal, applyInPlace, clone, clone as cloneState } from './index.js';
+import { determinize } from './hidden.js';
+
+export const K = { card: 0.5, more: 0.8, hit: 1, eq: 1.3, deck: 0.25, hand: 2.6, wpn: 0 };
+/** What a card in hand is worth to heroes that need several cards for one good turn. Too low and the bot blocks with everything. Found by playing test games. */
+const HAND = { dash: 5 };
+let seed = 1;
+
+export const setBotSeed = (n) => { seed = n | 0; };
+const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const pickRandom = (a) => a[Math.floor(rnd() * a.length)];
+const best = (a, f) => { let b = null, m = -Infinity; for (const x of a) { const y = f(x) + rnd() * 0.01; if (y > m) { m = y; b = x; } } return b; };
+
+/** How much a card in hand is worth keeping, in points (a card is about 3). */
+function keepValue(s, i) {
+  const c = CARDS[s.o[i].c];
+  if (!c.playable) return c.pitch ? 1 : 0.5;
+  let v = c.power !== null ? c.power - 0.9 * (c.cost || 0) + 1 : 3;
+  if (c.dr) v = 2.5;
+  if (c.kw.Boost) v += 2.2; // it can attack and keep the turn going
+  return v + (c.pitch === 1 ? 1 : c.pitch === 3 ? -1 : 0);
+}
+
+function basic(s, d) {
+  const A = d.actions, o = s.o, g = new G(s), me = s.P[d.player], foe = s.P[1 - d.player];
+  if (A.length === 1) return A[0];
+  const pass = A.find((a) => a.type === 'pass'), done = A.find((a) => a.type === 'done');
+  const l = s.chain.length ? s.chain[s.chain.length - 1] : null;
+  switch (d.kind) {
+    case 'pitch': {
+      const need = d.need - d.have;
+      return best(A, (a) => { const p = CARDS[o[a.iid].c].pitch; return -keepValue(s, a.iid) * 1.5 + Math.min(p, need) * 2 - Math.max(0, p - need) * 0.3; });
+    }
+    case 'defend': {
+      const pw = g.atkPower(l.A), have = d.picked.reduce((n, i) => n + g.defense(i), 0), left = pw - have;
+      if (left <= 0) return done;
+      const picks = A.filter((a) => a.type === 'pick');
+      if (!picks.length) return done;
+      const lethal = left >= me.life, life = me.life > 10 ? 1 : me.life > 5 ? 1.35 : 2;
+      const used = d.picked.filter((i) => o[i].z === 'hand').length;
+      const val = (a) => {
+        const i = a.iid, c = CARDS[o[i].c], df = Math.min(g.defense(i), left);
+        const k = d.k || K, hit = df >= left ? k.hit : 0; // stops the hit
+        let cost = o[i].z === 'hand' ? Math.max(1, keepValue(s, i) * k.card) + used * k.more : 0.6 + g.defense(i) * (c.kw.Battleworn || c.kw.Temper ? 0.8 : k.eq);
+        if (!df && !scr(o[i].c).onDefend) cost = 99;
+        return (df + hit) * life - cost;
+      };
+      const b = best(picks, val);
+      if (lethal) { const x = best(picks, (a) => g.defense(a.iid) * 3 - keepValue(s, a.iid)); return g.defense(x.iid) > 0 ? x : done ; }
+      return val(b) > 0 ? b : done;
+    }
+    case 'arsenal': {
+      const p = A.filter((a) => a.iid !== null && a.type === 'pick' && (CARDS[o[a.iid].c].playable || CARDS[o[a.iid].c].has('Mentor')));
+      return p.length ? best(p, (a) => keepValue(s, a.iid) + (CARDS[o[a.iid].c].dr ? 2 : 0)) : done;
+    }
+    case 'priority': return priority(s, d, g, me, foe, l, pass);
+    default:
+      if (/^Boost/.test(d.prompt)) return boostWanted(s, me, foe) ? A[0] : A[1];
+      if (/^(Crank|Return a Phoenix|Search your deck|Tap your hero)/.test(d.prompt)) return A[0];
+      if (/^Banish which spell/.test(d.prompt)) return best(A, (a) => (a.iid == null ? 0 : scr(o[a.iid].c).arc(CARDS[o[a.iid].c])));
+      if (d.kind === 'yesno') return rnd() < 0.6 ? A[0] : A[1];
+      if (/^Charge/.test(d.prompt) && A.some((a) => a.iid != null)) { // one card is enough to switch everything on; yellow is best
+        if (d.picked.length) return done;
+        if (me.t.charged && done && rnd() < 0.5) return done;
+        return best(A.filter((a) => a.iid != null), (a) => (CARDS[o[a.iid].c].pitch === 2 ? 2 : 0) - keepValue(s, a.iid) * 0.5);
+      }
+      if (/^Reveal/.test(d.prompt)) return A[0];
+      if (done && rnd() < 0.35) return done;
+      if (/discard/i.test(d.prompt) || /bottom/i.test(d.prompt)) { const p = A.filter((a) => a.iid != null); if (p.length) return best(p, (a) => -keepValue(s, a.iid)); }
+      return pickRandom(A);
+  }
+}
+/** Could this player make another attack if this one got go again? */
+function followUp(s, me, free = 0) {
+  const hand = me.hand.reduce((n, i) => n + (CARDS[s.o[i].c].pitch || 0), me.res + free);
+  if (me.wpn.some((i) => s.o[i].c === 'plasma_barrel_shot' && s.o[i].n?.steam && !s.o[i].u?.a0)) return true;
+  return [...me.hand, ...me.ars].some((i) => { const c = CARDS[s.o[i].c]; return c.playable && c.action && hand - (s.o[i].z === 'hand' ? c.pitch || 0 : 0) >= (c.cost || 0); });
+}
+/** Boosting costs a card of the deck, so it has to buy something: another attack, or a waiting bonus. */
+function boostWanted(s, me, foe) {
+  const p = s.P.indexOf(me);
+  if (s.fx.some((f) => f.k === 'nextBoost' && f.p === p)) return true;
+  if (me.deck.length <= 6 && foe.life > 8) return false;
+  return me.ap <= 1 && followUp(s, me, 1);
+}
+function priority(s, d, g, me, foe, l, pass) {
+  const o = s.o, acts = d.actions.filter((a) => a !== pass);
+  const mine = s.tp === d.player;
+  if (s.st === 'reaction' && !s.stack.length) {
+    const gap = g.atkPower(l.A) - g.linkDef(l);
+    const R = acts.filter((a) => a.type === 'play' || a.type === 'activate');
+    if (l.A.p === d.player) { const x = R.filter((a) => CARDS[o[a.iid].c].ar && a.cost <= me.res + 3); if (x.length && (gap > -3 || foe.life <= gap + 3)) return best(x, (a) => keepValue(s, a.iid) - a.cost); return pass; }
+    const x = R.filter((a) => CARDS[o[a.iid].c].dr || scr(o[a.iid].c).abil);
+    if (gap > 0 && x.length && (gap >= 3 || gap >= me.life)) return best(x, (a) => (CARDS[o[a.iid].c].defense || 2) - a.cost * 0.5);
+    return pass;
+  }
+  if (!mine || s.stack.length) { const x = acts.filter((a) => a.type === 'play' && a.cost === 0 && a.from === 'hand' && /Gain \d\{h\}|Prevent/.test(CARDS[o[a.iid].c].text)); return x.length && rnd() < 0.3 ? x[0] : pass; }
+  // own turn: cheap set-up first while there is an attack to use it on, then the biggest attack
+  const hand = me.hand.reduce((n, i) => n + (CARDS[o[i].c].pitch || 0), me.res);
+  const atk = acts.filter((a) => a.attack || (a.type === 'play' && CARDS[o[a.iid].c].aa));
+  const wp = me.wpn.length ? 1 : 0;
+  const k = d.k || K, lucky = rnd() < 0.3;
+  const attackOf = (i, w = false) => { const n = s.an, A = g.newAttack(d.player, i, w); s.an = n; return A; }; // what-if: leaves the state alone
+  const score = (a) => {
+    const c = CARDS[o[a.iid].c], self = a.type === 'play' && a.from === 'hand' ? c.pitch || 0 : 0;
+    if (a.type === 'play' && scr(c.id).arc) return scr(c.id).arc(c) + 1.5 - a.cost * 0.5 + (a.inst ? 3 : 0); // direct damage
+    if (a.type === 'play' && c.naa) {
+      if (!atk.filter((x) => x !== a).length) return c.kw['Go again'] ? 0.5 : 2;
+      const cheapest = Math.min(...atk.filter((x) => x.iid !== a.iid).map((x) => x.cost));
+      return hand - self - a.cost >= cheapest ? 20 - a.cost : 1;
+    }
+    if (a.attack) { return g.atkPower(attackOf(a.iid, true)) + (k.wpn ?? K.wpn) - a.cost * 0.4; }
+    if (c.aa) return g.power(a.iid) + (c.kw['Go again'] || (scr(c.id).ga && scr(c.id).ga(g, o[a.iid], attackOf(a.iid))) ? 4 : c.kw.Boost ? 2 : 0) - a.cost * 0.8 + (a.from === 'arsenal' ? 1 : 0);
+    if (c.hero && c.id === 'blaze_firemind') return 12;
+    if (c.hero && c.id === 'fai') return a.cost === 0 ? 12 : 0.2;
+    if (c.id === 'plasma_barrel_shot') { // load the gun when the pitch for it isn't needed for an attack
+      const costs = atk.filter((x) => !x.attack).map((x) => x.cost);
+      return !costs.length ? (hand >= 2 ? 2.5 : 0.2) : hand >= 5 + Math.min(...costs) ? 9.5 : 0.2;
+    }
+    if (a.type === 'activate') return lucky && wp ? 19 : 0.2;
+    return 0.2;
+  };
+  const b = best(acts.length ? acts : [pass], (a) => (a === pass ? 0.45 : score(a)));
+  return b !== pass && score(b) > 0.45 ? b : pass;
+}
+
+/** Position value for player p, in points. */
+function evaluate(s, p, k = K) {
+  if (s.over) return s.winner === p ? 200 : s.winner === 'draw' ? -30 : -200;
+  const val = (q) => {
+    const P = s.P[q]; let v = P.life + (P.life < 6 ? (P.life - 6) * 0.6 : 0);
+    for (const i of P.hand) v += (HAND[s.o[P.hero].c] ?? k.hand ?? K.hand) + 0.1 * Math.min(4, keepValue(s, i));
+    for (const i of P.ars) v += CARDS[s.o[i].c].playable ? 2.5 : CARDS[s.o[i].c].has('Mentor') ? 1.5 : -1;
+    for (const i of P.eq) v += 0.3 + Math.max(0, (CARDS[s.o[i].c].defense || 0) + ((s.o[i].n && s.o[i].n.defense) || 0));
+    for (const i of P.wpn) v += 2 * ((s.o[i].n && s.o[i].n.power) || 0);
+    v += P.deck.length * (k.deck ?? K.deck) + P.arena.length * 0.8 + P.soul.length * 0.7;
+    return v;
+  };
+  return val(p) - val(1 - p);
+}
+function playout(s, p, turns, kn) {
+  const stop = s.turn + turns; let k = 0;
+  while (!s.over && s.turn < stop && k++ < 400) { const d = legal(s); d.k = kn; applyInPlace(s, basic(s, d)); }
+  return evaluate(s, p, kn);
+}
+function smart(s, d, { playouts = 24, turns = 1 } = {}) {
+  let A = d.actions;
+  if (A.length === 1) return A[0];
+  if (d.kind === 'pitch' || d.kind === 'order') return basic(s, d);
+  const prior = basic(s, d).id; // rules of thumb break near-ties
+  // identical cards give identical choices
+  const key = new Set(); A = A.filter((a) => { const k = a.iid == null ? a.id : `${a.type}${s.o[a.iid].c}${a.ability ?? ''}${s.o[a.iid].z}${JSON.stringify(s.o[a.iid].n || 0)}`; if (key.has(k)) return false; key.add(k); return true; });
+  if (A.length === 1) return A[0];
+  const sum = A.map(() => 0), n = A.map(() => 0), lean = A.map((a) => (a.id === prior ? 0.5 : 0)); let alive = A.map((_, i) => i);
+  // sequential halving: spend more playouts on the promising actions
+  const rounds = Math.max(1, Math.ceil(Math.log2(A.length))), per = Math.max(2, Math.ceil(playouts / rounds));
+  for (let r = 0; r < rounds && alive.length > 1; r++) {
+    for (let k = 0; k < per * (r + 1); k++) {
+      const world = globalThis.CHEAT ? cloneState(s) : determinize(s, d.player, (rnd() * 2 ** 31) | 0); if (globalThis.CHEAT) world.rs = (rnd() * 2 ** 31) | 0; // same guess for every action
+      for (const i of alive) { const t = clone(world); try { applyInPlace(t, A[i]); sum[i] += playout(t, d.player, turns, d.k); } catch (e) { if (globalThis.BOTERR) globalThis.BOTERR(e); sum[i] -= 50; } n[i]++; }
+    }
+    alive.sort((a, b) => sum[b] / n[b] + lean[b] - sum[a] / n[a] - lean[a]); alive = alive.slice(0, Math.ceil(alive.length / 2));
+  }
+  return A[alive[0]];
+}
+
+export function choose(s, player = null, { level = 'basic', ...opt } = {}) {
+  const d = legal(s); if (opt.k) d.k = opt.k;
+  if (level === 'random') return pickRandom(d.actions);
+  return level === 'smart' ? smart(s, d, opt) : basic(s, d);
+}
