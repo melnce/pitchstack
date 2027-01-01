@@ -3,8 +3,11 @@
 - Design (2027-01-01): two playmats with the real zones, full cards, an iron combat chain between them, card reader and log on the right when the window is wide. Layout ideas come from Talishar; no code was taken from it (it is GPL).
 - `zones()` in table.js holds the whole layout in units of `u`: one branch for wide windows, one for upright ones. Cards get their real pixel size (sharp text) and `fly()` animates only `transform`.
 - Each use of a card has one colour: play orange, pitch the card's own, block pale blue, store violet.
-- `cards/<card id>.webp` card images; `fetch-cards.mjs` downloads missing ones. `mat-<place>.webp`: official world art of Rathe, darkened; `land()` in game.js picks a hero's place.
+- `cards/<card id>.webp` card images; `fetch-cards.mjs` downloads missing ones, then `sharpen-cards.py` must run on them: the official files are only 546 px wide with a black margin, the table expects cropped 990x1422. `mat-<place>.webp`: official world art of Rathe, darkened; `land()` in game.js picks a hero's place.
+- Sharpness: `pic()` in table.js scales each picture once to its exact size in screen pixels on a canvas, and positions snap to whole screen pixels. Don't go back to plain `<img>` scaling; it looked soft.
+- Fullscreen: `.fs` buttons and the F key; hidden where the browser refuses it. `app.webmanifest` opens it fullscreen from a home screen.
+- Known flaw: on a 1180x820 window the word Graveyard on the top mat is a little too wide for its slot.
 - Bot pace: the `beat(...)` and `wait(...)` numbers in game.js.
-- To run locally: `node fetch-cards.mjs` once, then serve the repository root over http and open `/table/index.html`.
+- To run locally: `node fetch-cards.mjs` once, then `sharpen-cards.py` if you want the sharp cropped cards, then serve the repository root over http and open `/table/index.html`.
 - The first design (two fighters, painted homelands) is in the first commit of this repository.
 - Card art and mat art belong to Legend Story Studios and are not in this repository. Do not commit `cards/` or `mat-*.webp`. There is no download script for the mats yet; without them the playmats have a plain background.

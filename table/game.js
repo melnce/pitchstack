@@ -1,6 +1,6 @@
 // Connects the table to the rules engine: turns engine views into table views, paces the bot, and replays events as visible beats.
 import * as E from '../engine/index.js';
-import {Table} from './table.js';
+import {Table,pic,warm} from './table.js';
 const ME=0,OPP=1,$=s=>document.querySelector(s),wake=new Set,pace={k:1},wait=ms=>new Promise(r=>{ms*=pace.k;const f=()=>{clearTimeout(t);wake.delete(f);r()},t=setTimeout(f,ms);wake.add(f)});
 // a click while things are moving jumps to the next beat
 addEventListener('pointerdown',e=>{if(busy&&e.target.closest('#stage'))[...wake].forEach(f=>f())});
@@ -111,20 +111,26 @@ function start(mine,theirs,saved){run++;busy=false;undo=null;table.els.forEach(e
  const d=E.legal(s);if(d.player==ME)show();else{table.render(look(s));const my=run;busy=true;wait(500).then(()=>my==run&&think()).then(a=>a&&my==run&&go(a))}
  if(!saved)table.banner(look(s).turn=='me'?'You go first':'Opponent goes first')}
 // fetch every picture of both decks now, so no card shows up blank later
-const kept=[];function load2(ds){for(const k of new Set(ds)){const D=E.DECKS[k];if(D)for(const id of new Set([D.hero,...D.weapons,...D.equipment,...D.cards.map(c=>c[0])])){const i=new Image;i.src=`cards/${id}.webp`;i.decode?.().catch(()=>{});kept.push(i)}}}
+async function load2(ds){const ids=new Set;for(const k of ds){const D=E.DECKS[k];if(D)for(const id of[D.hero,...D.weapons,...D.equipment,...D.cards.map(c=>c[0])])ids.add(id)}const q=[...ids];await Promise.all([0,1,2,3,4,5].map(async()=>{for(let id;id=q.pop();)await warm(`cards/${id}.webp`)}))}
 function finish(){save();const won=s.winner===ME,v=look(s);table.sheet(s.winner=='draw'?'A draw':won?'Victory':'Defeat',(b,close)=>{const p=document.createElement('p');p.textContent=`${v.me.hero.name} finished on ${v.me.life} life and ${v.opp.hero.name} on ${v.opp.life}, after ${v.turnNo} turns.`;const r=Object.assign(document.createElement('button'),{className:'go',textContent:'Play again'}),c=Object.assign(document.createElement('button'),{className:'go',textContent:'Choose heroes'});r.onclick=()=>{close();start(...decks)};c.onclick=()=>{close();title()};b.append(p,r,c)})}
 try{table.still=!!localStorage.getItem(KEY+'-still');$('#stage').classList.toggle('still',table.still)}catch{}
 let pick=null;
 function deckInfo(k){const D=E.DECKS[k],all=D.cards.map(([id,n])=>[info(id),n]),mk=(t,c,x)=>Object.assign(document.createElement(t),{className:c,textContent:x??''}),costs=[0,1,2,3,4].map(i=>all.reduce((t,[c,n])=>t+(c.cost!=null&&(i==4?c.cost>=4:c.cost==i)?n:0),0)),top=Math.max(...costs,1);
  const cv=mk('div','curve');cv.title='How many cards at each cost';costs.forEach((n,i)=>{const b=mk('div','');const bar=mk('i','',n||'');bar.style.height=6+n/top*38+'px';b.append(bar,mk('span','',i==4?'4+':i));cv.append(b)});
  const pt=mk('div','pits');[1,2,3].forEach(p=>pt.append(mk('span','q'+p,all.reduce((t,[c,n])=>t+(c.pitch==p?n:0),0))));pt.title='Red, yellow and blue cards';
- const b=mk('button','more','See the deck');b.onclick=()=>table.sheet(D.name,x=>{const g=mk('div','cards');for(const id of[D.hero,...D.weapons,...D.equipment,...(D.arena||[]),...(D.graveyard||[]),...D.cards.flatMap(([id,n])=>Array(n).fill(id))]){const im=new Image;im.loading='lazy';im.src=`cards/${id}.webp`;im.alt=info(id).name;g.append(im)}x.append(g)});
+ const b=mk('button','more','See the deck');b.onclick=()=>table.sheet(D.name,x=>{const g=mk('div','cards');for(const id of[D.hero,...D.weapons,...D.equipment,...(D.arena||[]),...(D.graveyard||[]),...D.cards.flatMap(([id,n])=>Array(n).fill(id))])g.append(pic(`cards/${id}.webp`,innerWidth<600?104:160,info(id).name));x.append(g)});
  const r=mk('div','row');r.append(cv,pt);return[r,b]}
 function title(){run++;busy=false;const T=$('#title');T.hidden=false;T.style.display='';const ids=Object.keys(heroes);pick??=[ids.find(i=>/dori/i.test(i))||ids[0],ids.find(i=>/rhinar/i.test(i))||ids[1]||ids[0]];
- ['#pm','#po'].forEach((q,i)=>{const el=$(q),h=heroes[pick[i]];el.querySelector('.big').style.backgroundImage=`url("cards/${h.id}.webp")`;el.style.setProperty('--art',`url("mat-${land(h.id)}.webp")`);el.querySelector('h2').textContent=h.name;el.querySelector('p').textContent=(i?'The bot. ':'You. ')+(E.DECKS[pick[i]].format||'')+' deck. '+h.blurb;
+ ['#pm','#po'].forEach((q,i)=>{const el=$(q),h=heroes[pick[i]];el.querySelector('.big').replaceChildren(pic(`cards/${h.id}.webp`,Math.min(innerWidth<=820?Math.min(360,Math.max(170,innerHeight*.3)):430,innerWidth<=820?innerWidth*.64:innerHeight*.44)*.696,h.name));el.style.setProperty('--art',`url("mat-${land(h.id)}.webp")`);el.querySelector('h2').textContent=h.name;el.querySelector('p').textContent=(i?'The bot. ':'You. ')+(E.DECKS[pick[i]].format||'')+' deck. '+h.blurb;
   el.querySelector('.deck').replaceChildren(...deckInfo(pick[i]));const a=el.querySelector('.alts');a.textContent='';if(ids.length>1)for(const k of ids){const b=document.createElement('button');b.style.backgroundImage=`url("cards/${heroes[k].id}.webp")`;b.title=b.ariaLabel=`${heroes[k].name}, ${heroes[k].deckName}`;b.ariaPressed=pick[i]==k;b.onclick=()=>{pick[i]=k;title()};a.append(b)}});
  const sv=load();$('#resume').hidden=!sv;$('#resume').onclick=()=>start(0,0,sv)}
 $('#start').onclick=()=>start(...pick);
+// Fullscreen only where the browser lets this page have it
+const FS=document.documentElement,canFS=document.fullscreenEnabled||document.webkitFullscreenEnabled,isFS=()=>document.fullscreenElement||document.webkitFullscreenElement;
+const full=()=>{const p=isFS()?(document.exitFullscreen||document.webkitExitFullscreen).call(document):(FS.requestFullscreen||FS.webkitRequestFullscreen).call(FS,{navigationUI:'hide'});p?.catch?.(()=>{})};
+for(const b of document.querySelectorAll('.fs')){b.hidden=!canFS;b.onclick=full}
+for(const n of['fullscreenchange','webkitfullscreenchange'])document.addEventListener(n,()=>document.querySelectorAll('.fs:not(.ic)').forEach(b=>b.textContent=isFS()?'Exit fullscreen':'Fullscreen'));
+addEventListener('keydown',e=>{if(e.key=='f'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&canFS)full()});
 const help=()=>table.sheet('How a turn works',b=>b.append($('#help').content.cloneNode(true)));
 $('#learn').onclick=$('#t-help').onclick=help;
 $('#t-log').onclick=()=>table.sheet('What happened',b=>{const o=document.createElement('ol');for(const l of log)o.append(table.line(l));b.append(o);setTimeout(()=>b.scrollTop=b.scrollHeight)});

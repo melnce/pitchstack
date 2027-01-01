@@ -1,6 +1,13 @@
+# Legend Story Studios art stays out of this repository
+*.webp
+*.png
+*.jpg
 table/cards/
+preview/
+# local files
 node_modules/
+__pycache__/
+*.pth
 .env
 .keys/
-table/mat-*
-preview/
+.vercel/

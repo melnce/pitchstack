@@ -2,6 +2,17 @@
 // View shape: see README.md beside this file.
 const $=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.textContent=h;return e};
 const SLOTS=['head','chest','arms','legs'],SIDE=['off-hand','quiver'],AR=.696;
+// ---------- sharp card pictures
+// The browser's own shrinking blurs small text, so each picture is resampled once to the exact number of screen pixels it covers.
+const DPR=()=>window.devicePixelRatio||1,snap=v=>Math.round(v*DPR())/DPR(),files=new Map,bits=new Map;
+const load=u=>{let p=files.get(u);if(!p){p=fetch(u).then(r=>r.ok?r.blob():Promise.reject(r.status)).catch(e=>{files.delete(u);throw e});files.set(u,p)}return p};
+const shrink=async(u,w,h)=>{const b=await load(u);try{return await createImageBitmap(b,{resizeWidth:w,resizeHeight:h,resizeQuality:'high'})}catch{return createImageBitmap(b)}};
+const bitmap=(u,w,h)=>{const k=u+'|'+w+'|'+h;let p=bits.get(k);if(p)bits.delete(k);else{p=shrink(u,w,h);p.catch(()=>bits.delete(k));if(bits.size>500)bits.delete(bits.keys().next().value)}bits.set(k,p);return p};
+// Draw picture u on canvas c, which is w by h CSS pixels. Until the new size is ready the old drawing stays, stretched.
+export function draw(c,u,w,h=w/AR){const W=Math.max(1,Math.round(w*DPR())),H=Math.max(1,Math.round(h*DPR())),k=u+'|'+W+'|'+H;if(c.want===k)return;if(c.u!==u){c.width=c.height=0;c.u=u}c.want=k;
+ bitmap(u,W,H).then(b=>{if(c.want!==k)return;c.width=W;c.height=H;const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(b,0,0,W,H)}).catch(()=>{if(c.want===k)c.want=null})}
+export const pic=(u,w,alt='')=>{const c=document.createElement('canvas');c.className='pic';w=snap(w);c.style.width=w+'px';c.style.height=snap(w/AR)+'px';c.setAttribute('role','img');c.setAttribute('aria-label',alt);draw(c,u,w,snap(w/AR));return c};
+export const warm=u=>load(u).catch(()=>{});
 export const KEYWORDS={
  'Go again':'After this resolves you get your action point back, so you can take another action.',
  'Dominate':'The defender can block this with at most one card from hand.',
@@ -33,8 +44,8 @@ export const KEYWORDS={
  'Spellvoid':'Destroy this to prevent that much arcane damage.',
  'Overpower':'The defender can block this with at most one action card.'};
 // Card rules text uses {p} power, {d} defence, {r} resource, {h} life. Draw them as the small coloured marks printed on the cards.
-const MARK={p:['mp','power'],d:['md','defence'],r:['mr','resource'],h:['mh','life'],i:['mh','intellect']};
-export const rules=(box,t)=>{for(const line of(t||'').split('\n')){const p=$('p');line.split(/(\{[a-z]\}|\*\*[^*]+\*\*)/i).forEach(x=>{const m=/^\{(.)\}$/.exec(x);if(m){const k=MARK[m[1].toLowerCase()];if(k){const i=$('i','mk '+k[0]);i.setAttribute('role','img');i.ariaLabel=k[1];p.append(i)}}else if(x.startsWith('**'))p.append($('b','',x.slice(2,-2)));else p.append(x)});box.append(p)}};
+const MARK={p:['mp','power'],d:['md','defence'],r:['mr','resource'],h:['mh','life'],i:['mh','intellect'],t:['mt','tap'],u:['mt','untap']};
+export const rules=(box,t)=>{for(const line of(t||'').split('\n')){const p=$('p');line.split(/(\{[a-z]\}|\*\*[^*]+\*\*)/i).forEach(x=>{const m=/^\{(.)\}$/.exec(x);if(m){const k=MARK[m[1].toLowerCase()];if(k){const i=$('i','mk '+k[0]);i.setAttribute('role','img');i.ariaLabel=k[1];if(k[0]=='mt'){i.className='';i.textContent=k[1]}p.append(i)}}else if(x.startsWith('**'))p.append($('b','',x.slice(2,-2)));else p.append(x)});box.append(p)}};
 export class Table{
  constructor(root,{act,confirm,img,more,log,card}){Object.assign(this,{act,confirm,img,more,log,card});
   this.els=new Map;this.sel=new Set;this.sound=true;this.st=root;root.id='stage';
@@ -63,7 +74,7 @@ export class Table{
    z.O.p={...side(0,O,22),hand:{x:c,y:-6,h:54,w:150,peek:1}};const mh=M*.46;z.M.p={...side(h-M,mh),hand:{x:c,y:h-(M-mh)/2-2,h:M-mh-10,w:T-14}};
    const ah=bandH-P-52,y=O+46+ah/2,aw=ah*AR;z.att={x:c-aw*.5-56,y,h:ah};z.clash={x:c,y};z.dfd={x:c+56+aw*.43,y,h:ah*.86,to:T-6};z.past={x:8,y:O+24,h:40,to:T-130};z.prompt={x:(T-142)/2+4,y:h-M-P/2-2,w:T-154};z.main={x:T-74,y:h-M-P/2-2,w:136,h:46};z.tools={x:T-62,y:O+22}}
   return z}
- place(v){const z=this.zones(),P=new Map,put=(c,x,y,h,o={})=>P.set(c.id,{c,x:x*z.u,y:y*z.u,w:h*AR*z.u,r:0,z:10,cls:'',...o});
+ place(v){const z=this.zones(),P=new Map,put=(c,x,y,h,o={})=>P.set(c.id,{c,x:x*z.u,y:y*z.u,w:snap(h*AR*z.u),r:0,z:10,cls:'',...o});
   const fan=(l,x0,x1,y,h,o)=>{const w=h*AR,st=l.length>1?Math.min(w+5,(x1-x0-w)/(l.length-1)):0;l.forEach((c,i)=>put(c,x0+w/2+i*st,y,h,{z:12+i,...o}))};
   for(const[k,s]of[['O',v.opp],['M',v.me]]){const q=z[k].p,me=k=='M';
    [['grave',0,'Graveyard'],['banished',1,'Banished']].forEach(([n,i])=>{const p=q.pile(i);s[n].slice(-2).forEach((c,j)=>put(c,p.x,p.y,p.h,{z:3+j,pile:[n,k],cls:'piled'}))});
@@ -98,7 +109,7 @@ export class Table{
   const top=v.stack.at(-1)||(v.chain.at(-1)?.open!==false&&v.chain.at(-1)?.attack);if(top&&top.name&&top.id!==this.seen)this.read(top);this.seen=top?.id;
   if(z.rail)this.writeLog();
   if(old&&!still)this.fx(old,v,z)}
- make(id){const e=$('div','card');e.append($('div','face'),$('div','back'));this.els.set(id,e);
+ make(id){const e=$('div','card');e.append($('div','face'),$('div','back'));e.pic=$('canvas','pic');this.els.set(id,e);
   let pt='mouse',hold;let d=null,dragged=false;
   e.onpointerdown=x=>{pt=x.pointerType;dragged=false;if(pt!='mouse')hold=setTimeout(()=>{hold=0;d=null;this.show(e.c,e)},320);if(x.button==0&&this.acts.has(id)&&(e.p.cls=='inhand'||pt=='mouse'))d={x:x.clientX,y:x.clientY,p:x.pointerId}};
   // drag a card up onto the table to play or pick it
@@ -114,17 +125,17 @@ export class Table{
    if(this.v.decision?.multi){const max=this.v.decision.max??99;if(this.sel.has(id))this.sel.delete(id);else{if(this.sel.size>=max){if(max!=1)return;this.sel.clear()}this.sel.add(id)}this.play('tick');this.render(this.v,true)}
    else if(a.length==1){this.play('tick');this.act(a[0].id)}else this.menu(a,e)}
  // Cards have their real size, so they stay sharp; moving and resizing is one transform animation from wherever the card is right now.
- set(e,t){e.cur=t;const h=t.w/AR;if(e.w!==t.w){e.w=t.w;e.style.setProperty('--w',t.w+'px')}e.style.transform=`translate(${t.x-t.w/2}px,${t.y-h/2}px) rotate(${t.r}deg)`}
- fly(e,t,ms,wait=0){const f=e.cur;let from=f;if(!f)return this.set(e,t);if(e.anim?.playState=='running'){const m=new DOMMatrix(getComputedStyle(e).transform),k=Math.hypot(m.a,m.b);from={x:m.e+e.w/2,y:m.f+e.w/AR/2,w:e.w*k,r:Math.atan2(m.b,m.a)*180/Math.PI}}
+ set(e,t){const h=snap(t.w/AR);t.x=snap(t.x-t.w/2)+t.w/2;t.y=snap(t.y-h/2)+h/2;e.cur=t;if(e.w!==t.w){e.w=t.w;e.style.setProperty('--w',t.w+'px');e.style.height=h+'px'}if(e.u)draw(e.pic,e.u,t.w,h);e.style.transform=`translate(${t.x-t.w/2}px,${t.y-h/2}px) rotate(${t.r}deg)`}
+ fly(e,t,ms,wait=0){const f=e.cur;let from=f;if(!f)return this.set(e,t);if(e.anim?.playState=='running'){const m=new DOMMatrix(getComputedStyle(e).transform),k=Math.hypot(m.a,m.b);from={x:m.e+e.w/2,y:m.f+snap(e.w/AR)/2,w:e.w*k,r:Math.atan2(m.b,m.a)*180/Math.PI}}
   const far=Math.hypot(from.x-t.x,from.y-t.y);if(this.still||far<1&&Math.abs(from.w-t.w)<1&&Math.abs(from.r-t.r)<.5){e.anim?.cancel();return this.set(e,t)}
-  e.anim?.cancel();this.set(e,t);const h=t.w/AR,T=(x,y,r,s)=>`translate(${x-t.w/2}px,${y-h/2}px) rotate(${r}deg) scale(${s})`;
+  e.anim?.cancel();this.set(e,t);const h=snap(t.w/AR),T=(x,y,r,s)=>`translate(${x-t.w/2}px,${y-h/2}px) rotate(${r}deg) scale(${s})`;
   e.anim=e.animate([{transform:T(from.x,from.y,from.r,from.w/t.w)},{transform:T(t.x,t.y,t.r,1)}],{duration:ms||Math.min(260,150+far*.16),delay:wait,fill:'backwards',easing:'cubic-bezier(.2,.8,.25,1)'})}
  move(e,ms,wait){const p=e.p;if(!p)return;const z=this.z,hand=p.cls=='inhand',picked=this.sel.has(p.c.id)&&hand,t={x:p.x,y:p.y,w:p.w,r:p.r};
-  if(e.hover){t.w=p.w*1.22;t.y=Math.min(p.y-16*z.u,z.H-t.w/AR/2-4)}else if(picked)t.y-=22*z.u;if(e.c.tapped&&!hand&&!p.cls)t.r=7;
+  if(e.hover){t.w=snap(p.w*1.3);t.y=Math.min(p.y-16*z.u,z.H-t.w/AR/2-4)}else if(picked)t.y-=22*z.u;if(e.c.tapped&&!hand&&!p.cls)t.r=7;
   e.style.zIndex=e.hover?400:p.z;this.fly(e,t,ms,wait)}
  paint(e,p,fresh,still){const c=p.c,f=e.firstChild;e.c=c;e.p=p;
   const sig=[c.cid,c.name,c.cost,c.power,c.defense].join();
-  if(e.sig!==sig){const first=e.sig===undefined,was=e.sig;e.sig=sig;f.textContent='';if(c.name){const u=this.img(c);f.style.backgroundImage=u?`url("${u}")`:'';if(!u)f.append($('span','noart',c.name));
+  if(e.sig!==sig){const first=e.sig===undefined,was=e.sig;e.sig=sig;f.textContent='';e.u='';if(c.name){const u=this.img(c);e.u=u;if(u){f.append(e.pic);if(e.w)draw(e.pic,u,e.w,snap(e.w/AR))}else f.append($('span','noart',c.name));
    const gem=(k,n,b)=>{if(n!=null)f.append($('b','gem '+k+(b!=null&&n>b?' up':b!=null&&n<b?' dn':''),n))};
    if(!p.cls.includes('hero')){gem('cost',c.cost,c.baseCost);gem('pow',c.power,c.basePower);gem('def',c.defense,c.baseDefense)}}
    if(!first&&!was.startsWith(',')&&!still&&!this.still)f.querySelectorAll('.up,.dn').forEach(g=>g.animate([{scale:1.7},{scale:1}],240));}
@@ -161,18 +172,18 @@ export class Table{
    if(fx.firstChild){const[a,b,y,h]=q.perm;this.at(fx,a,y-h/2,Math.max(b-a,60),h,this.over)}}
   const C=this.clash;C.textContent='';if(open){const mine=L.attacker=='me',r=$('div');r.append($('b','a',L.power),$('b','d',df));const on=(v.steps||[]).find(s=>s.on&&s.fight);if(on)C.append($('small','',on.name));C.append(r,$('em',net?'':'safe',L.note||(net?`${net} damage ${mine?'to them':'to you'}`:'Fully blocked')));if(L.goAgain)C.append($('small','ga','Go again'));C.style.left=z.clash.x*u+'px';C.style.top=z.clash.y*u+'px';C.className=mine?'mine':'theirs'}
   const M=this.main;box(M,z.main.x-z.main.w/2,z.main.y-z.main.h/2,z.main.w,z.main.h);
-  const tl=document.querySelector('.tools');tl.style.cssText=z.rail?`right:0;bottom:0;width:${z.R}px`:`left:${z.tools.x*u}px;top:${z.tools.y*u}px;transform:translate(-50%,-50%)`;tl.classList.toggle('inrail',z.rail);
+  const tl=document.querySelector('.tools');tl.style.cssText=z.rail?`right:0;bottom:0;width:${z.R}px`:`left:${z.T*u-5}px;top:${z.tools.y*u}px;transform:translate(-100%,-50%)`;tl.classList.toggle('inrail',z.rail);
   const mu=v.decision?.multi;M.disabled=mu?this.sel.size<(v.decision.min||0):!v.primary;M.textContent=mu?(this.sel.size?v.decision.confirm||'Confirm':v.decision.none||'Confirm'):v.primary?.label||(v.over?'Game over':v.decision?'Choose a card':'Their move')}
  prompt(v,z){const c=this.coach;c.textContent='';const d=v.decision;c.hidden=!d;if(!d)return;const u=z.u,t=$('div','say');t.append($('strong','',d.prompt));if(d.limit||d.hint)t.append($('span','',d.limit||d.hint));c.append(t);
   const big=this.free.some(a=>a.thumb)||this.free.length>3;c.className=big?'big':'';
-  if(this.free.length){const o=$('div','opts');for(const a of this.free){const b=$('button','',a.label);if(a.thumb){const i=$('img');i.src=a.thumb;i.alt='';b.prepend(i);b.className='th'}if(a.id=='cancel')b.classList.add('undo');b.onclick=()=>this.act(a.id);o.append(b)}c.append(o)}
-  c.style.left=z.prompt.x*u+'px';c.style.top=(z.prompt.y+(z.tall?27:17))*u+'px';c.style.maxWidth=(big?z.T-16:z.prompt.w)*u+'px';if(big){c.style.left=z.c*u+'px';c.style.top=(z.tall?(z.main.y-z.main.h/2-8)*u:z.H/2)+'px';const n=this.free.length;c.style.setProperty('--tw',Math.max(66,Math.min(150*u,(z.T*u-60)/Math.min(n,z.tall?4:7)-8))+'px')}}
+  if(this.free.length){const o=$('div','opts');for(const a of this.free){const b=$('button','',a.label);if(a.thumb)b.className='th',b.thumb=a.thumb;if(a.id=='cancel')b.classList.add('undo');b.onclick=()=>this.act(a.id);o.append(b)}c.append(o)}
+  c.style.left=z.prompt.x*u+'px';c.style.top=(z.prompt.y+(z.tall?27:17))*u+'px';c.style.maxWidth=(big?z.T-16:z.prompt.w)*u+'px';if(big){c.style.left=z.c*u+'px';c.style.top=(z.tall?(z.main.y-z.main.h/2-8)*u:z.H/2)+'px';const n=this.free.length;const tw=snap(Math.max(66,Math.min(170*u,(z.T*u-60)/Math.min(n,z.tall?4:7)-8)));c.style.setProperty('--tw',tw+'px');c.querySelectorAll('.th').forEach(b=>b.prepend(pic(b.thumb,tw)))}}
  menu(a,e){const c=this.coach;c.hidden=false;c.textContent='';const t=$('div','say');t.append($('strong','',e.c?.name||'Choose'));const o=$('div','opts');for(const x of a){const b=$('button','',x.label);b.onclick=()=>this.act(x.id);o.append(b)}const b=$('button','undo','Back');b.onclick=()=>this.render(this.v,true);o.append(b);c.append(t,o)}
  words(c,box){const t=c.text||'';rules(box,t);for(const k in KEYWORDS)if(new RegExp('\\b'+k+'d?\\b','i').test(t)){const p=$('p','kw');p.append($('b','',k+': '),KEYWORDS[k]);box.append(p)}
   const now=[];if(c.baseCost!=null&&c.cost!==c.baseCost)now.push(`costs ${c.cost} (printed ${c.baseCost})`);if(c.basePower!=null&&c.power!==c.basePower)now.push(`power ${c.power} (printed ${c.basePower})`);if(c.baseDefense!=null&&c.defense!==c.baseDefense)now.push(`defence ${c.defense} (printed ${c.baseDefense})`);if(now.length)box.prepend($('p','now','Right now: '+now.join(', ')+'.'))}
  // the card reader on the right keeps the last card you looked at
- read(c){if(!c?.name||!this.z?.rail)return;const k=this.look;k.textContent='';const u=this.img(c);if(u){const i=$('div','big');i.style.backgroundImage=`url("${u}")`;i.setAttribute('role','img');i.ariaLabel=c.name;k.append(i)}const b=$('div','txt');this.words(c,b);k.append(b)}
- show(c,e){if(!c?.name)return;if(this.z.rail)return this.read(c);const I=this.insp;I.textContent='';const u=this.img(c);if(u){const i=$('div','big');i.style.backgroundImage=`url("${u}")`;I.append(i)}
+ read(c){if(!c?.name||!this.z?.rail)return;const k=this.look;k.textContent='';const u=this.img(c);if(u)k.append(pic(u,this.z.R-18,c.name));const b=$('div','txt');this.words(c,b);k.append(b)}
+ show(c,e){if(!c?.name)return;if(this.z.rail)return this.read(c);const I=this.insp;I.textContent='';const u=this.img(c);if(u)I.append(pic(u,Math.min(345,this.z.W*.62,(this.z.H-20)*AR),c.name));
   const box=$('div','txt');this.words(c,box);if(box.firstChild&&(!this.z.tall||box.querySelector('.kw,.now')))I.append(box);I.hidden=false;
   const r=e.getBoundingClientRect(),{W,H,tall}=this.z,w=I.offsetWidth,left=tall?r.left+r.width/2>W/2:r.left>w+20;I.style.left=(left?8:W-w-8)+'px';I.style.top=Math.max(6,Math.min(H-I.offsetHeight-6,tall?(r.top>H/2?r.top-I.offsetHeight-10:r.bottom+10):(H-I.offsetHeight)/2))+'px'}
  hide(){this.insp.hidden=true}
@@ -180,7 +191,7 @@ export class Table{
  line(l,tag='li'){const li=$(tag),t=l[0]=='#'?(li.className='t',l.slice(1)):l;t.split(/(\[\[[^\]]+\]\])/).forEach(x=>{const m=/^\[\[(.*?)\|(.*)\]\]$/.exec(x);if(!m)return li.append(x);const c=this.card(m[1]),s=$('b',c?.pitch?'n'+c.pitch:'',m[2]);s.onpointerenter=s.onclick=()=>c&&this.z?.rail&&this.read(c);li.append(s)});return li}
  writeLog(){const l=this.log(),E=this.logEl;if(E.src!==l||E.n>l.length){E.src=l;E.n=Math.max(0,l.length-80);E.textContent=''}if(E.n==l.length)return;for(;E.n<l.length;E.n++)E.append(this.line(l[E.n]));E.scrollTop=E.scrollHeight}
  sheet(title,fill){const s=$('div','sheet'),b=$('div','box');b.append($('h2','',title));fill(b,()=>s.remove());const g=$('button','go','Close');g.onclick=()=>s.remove();b.append(g);s.onclick=e=>{if(e.target==s)s.remove()};s.append(b);document.body.append(s);b.querySelector('button').focus({preventScroll:true});return s}
- pile(t,l){this.sheet(t,b=>{if(!l.length)b.append($('p','','Empty for now.'));const g=$('div','cards');for(const c of[...l].reverse()){const u=this.img(c);if(u){const i=$('img');i.src=u;i.alt=c.name;g.append(i)}else g.append($('div','bk'))}b.append(g)})}
+ pile(t,l){this.sheet(t,b=>{if(!l.length)b.append($('p','','Empty for now.'));const g=$('div','cards');for(const c of[...l].reverse()){const u=this.img(c);if(u)g.append(pic(u,innerWidth<600?104:160,c.name));else g.append($('div','bk'))}b.append(g)})}
  float(t,x,y,c='',size=0){const f=$('div','float '+c,t);if(size)f.style.fontSize=size+'px';f.style.left=x+'px';f.style.top=y+'px';this.st.append(f);setTimeout(()=>f.remove(),950)}
  // where words about a player appear
  spot(k){const q=this.z[k].p,u=this.z.u;return[q.hero[0]*u,q.hero[1]*u]}
@@ -189,7 +200,7 @@ export class Table{
    this.float(d>0?'+'+d:'−'+-d,(q[0]+q[2]/2)*u,y,d>0?'heal':'',(d<0?Math.min(120,54-d*6):48)*Math.max(.7,u));if(d>0){this.play('heal');continue}
    if(!this.still){const h=this.els.get(b[s].hero.id),far=Math.min(14,4-d);h?.firstChild.animate([{filter:'brightness(2.4) saturate(0)'},{filter:'sepia(1) saturate(6) hue-rotate(-50deg)',offset:.4},{filter:'none'}],380);
     if(d<=-4)this.st.animate([{transform:'none'},{transform:`translate(${far}px,${-far/2}px)`},{transform:`translate(${-far/2}px,${far/2}px)`},{transform:'none'}],220);
-    const at=this.hitter&&this.els.get(this.hitter);if(at&&b.chain.length){const p=at.cur,T=(x,y,s)=>`translate(${x-p.w/2}px,${y-p.w/AR/2}px) scale(${s})`;at.animate([{transform:T(p.x,p.y,1)},{transform:T(p.x+(x-p.x)*.5,p.y+(y-p.y)*.5,1.08),offset:.35,easing:'ease-out'},{transform:T(p.x,p.y,1)}],{duration:280,easing:'cubic-bezier(.5,0,.8,.4)'})}}
+    const at=this.hitter&&this.els.get(this.hitter);if(at&&b.chain.length){const p=at.cur,T=(x,y,s)=>`translate(${x-p.w/2}px,${y-snap(p.w/AR)/2}px) scale(${s})`;at.animate([{transform:T(p.x,p.y,1)},{transform:T(p.x+(x-p.x)*.5,p.y+(y-p.y)*.5,1.08),offset:.35,easing:'ease-out'},{transform:T(p.x,p.y,1)}],{duration:280,easing:'cubic-bezier(.5,0,.8,.4)'})}}
    this.play('hit')}
   this.hitter=b.chain.at(-1)?.open!==false?b.chain.at(-1)?.attack.id:null;const n=b.chain.length,la=a.chain.at(-1),lb=b.chain.at(-1);
   if(n>a.chain.length)this.play('attack');else if(lb&&la&&lb.defenders.length>la.defenders.length)this.play('block');else if(b.stack.length>a.stack.length)this.play('card');
